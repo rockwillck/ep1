@@ -176,6 +176,48 @@
         background-color: var(--accent);
       }
 
+      .site-nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem 1.4rem;
+      }
+
+      .nav-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-family: var(--font-display);
+        font-size: 1.15rem;
+        letter-spacing: 0.12em;
+        color: var(--dim);
+        text-decoration: none;
+        padding-block: 0.25rem;
+        transition: color 0.16s ease;
+
+        &::before {
+          content: "";
+          inline-size: 0.38rem;
+          block-size: 0.38rem;
+          border-radius: 50%;
+          border: 1px solid var(--grid);
+          background-color: transparent;
+        }
+
+        &:hover:not([aria-current="page"]) {
+          color: var(--muted);
+        }
+
+        &[aria-current="page"] {
+          color: var(--text);
+
+          &::before {
+            border-color: var(--text);
+            background-color: var(--text);
+          }
+        }
+      }
+
       /* Bare minimal filter tabs echoing draw_min_tabs() (zero underlines!) */
       .filter-bar {
         padding-block: clamp(1.1rem, 2.4vw, 1.75rem);
@@ -578,7 +620,8 @@
         border: 1px solid ButtonText;
       }
 
-      .filter-btn[aria-pressed="true"]::before {
+      .filter-btn[aria-pressed="true"]::before,
+      .nav-link[aria-current="page"]::before {
         background-color: Highlight;
         border-color: Highlight;
       }
@@ -599,6 +642,11 @@
           </span>
         </div>
       </div>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./index.html" class="nav-link" aria-current="page">VIEWS</a>
+        <a href="./manual.html" class="nav-link">MANUAL</a>
+      </nav>
     </div>
   </header>
 

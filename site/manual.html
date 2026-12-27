@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>EP1 OS — Manual</title>
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="./favicon.png">
+  <style>
+    @layer reset, base, components, utilities;
+
+    @font-face {
+      font-family: "Bubbler One";
+      src: url("./fonts/BubblerOne-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #000000;
+      --surface: #0e0e16;
+      --grid: #4a4e5e;
+      --grid-hi: #6c7288;
+      --text: #ffffff;
+      --muted: #b8bccc;
+      --dim: #9297ab;
+
+      --enc-a: #38d8ff;
+      --enc-b: #ff8638;
+      --enc-c: #ff4ca8;
+      --enc-d: #b67cff;
+
+      --amber: #ffcc36;
+      --leaf: #40ec94;
+      --rec-red: #ff262e;
+
+      --font-display: "Bubbler One", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+
+      --page-max: 86rem;
+      --content-max: 64rem;
+      --page-pad: clamp(1rem, 3vw, 2.5rem);
+      --accent: var(--enc-a);
+
+      color-scheme: dark;
+    }
+
+    @layer reset {
+      html {
+        box-sizing: border-box;
+        background-color: var(--bg);
+        color: var(--text);
+        scrollbar-gutter: stable;
+        scroll-behavior: smooth;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+
+      body,
+      h1,
+      h2,
+      h3,
+      p,
+      ul {
+        margin: 0;
+      }
+
+      ul {
+        padding: 0;
+        list-style: none;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+    }
+
+    @layer base {
+      body {
+        min-block-size: 100dvb;
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: var(--font-body);
+        font-size: 0.95rem;
+        line-height: 1.55;
+        text-rendering: optimizeLegibility;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--enc-a);
+        outline-offset: 3px;
+      }
+    }
+
+    @layer components {
+      [data-accent="cyan"]   { --accent: var(--enc-a); }
+      [data-accent="orange"] { --accent: var(--enc-b); }
+      [data-accent="pink"]   { --accent: var(--enc-c); }
+      [data-accent="violet"] { --accent: var(--enc-d); }
+      [data-accent="amber"]  { --accent: var(--amber); }
+      [data-accent="leaf"]   { --accent: var(--leaf); }
+      [data-accent="red"]    { --accent: var(--rec-red); }
+      [data-accent="white"]  { --accent: var(--text); }
+
+      .shell {
+        max-inline-size: var(--page-max);
+        margin-inline: auto;
+        padding-inline: var(--page-pad);
+      }
+
+      .content-shell {
+        max-inline-size: var(--content-max);
+        margin-inline: auto;
+        padding-inline: var(--page-pad);
+      }
+
+      code {
+        font-family: var(--font-mono);
+        font-size: 0.84em;
+        color: var(--text);
+      }
+
+      .site-header {
+        padding-block: clamp(1.25rem, 3vw, 2.25rem) clamp(1rem, 2vw, 1.5rem);
+        border-block-end: 1px solid color-mix(in oklab, var(--grid) 55%, var(--bg));
+      }
+
+      .header-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: safe center;
+        justify-content: space-between;
+        gap: 1rem 1.5rem;
+      }
+
+      .brand-title-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.75rem;
+      }
+
+      .site-title {
+        font-family: var(--font-display);
+        font-size: clamp(1.85rem, 3.6vw, 2.75rem);
+        font-weight: 400;
+        letter-spacing: 0.14em;
+        line-height: 1.05;
+        color: var(--text);
+      }
+
+      .encoder-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding-block-end: 0.25rem;
+      }
+
+      .enc-dot {
+        inline-size: 0.45rem;
+        block-size: 0.45rem;
+        border-radius: 50%;
+        background-color: var(--accent);
+      }
+
+      .site-nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem 1.4rem;
+      }
+
+      .nav-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-family: var(--font-display);
+        font-size: 1.15rem;
+        letter-spacing: 0.12em;
+        color: var(--dim);
+        padding-block: 0.25rem;
+        transition: color 0.16s ease;
+
+        &::before {
+          content: "";
+          inline-size: 0.38rem;
+          block-size: 0.38rem;
+          border-radius: 50%;
+          border: 1px solid var(--grid);
+          background-color: transparent;
+        }
+
+        &:hover:not([aria-current="page"]) {
+          color: var(--muted);
+        }
+
+        &[aria-current="page"] {
+          color: var(--text);
+
+          &::before {
+            border-color: var(--text);
+            background-color: var(--text);
+          }
+        }
+      }
+
+      /* Section Jump Bar */
+      .toc-bar {
+        padding-block: clamp(1.1rem, 2.2vw, 1.6rem);
+        border-block-end: 1px solid color-mix(in oklab, var(--grid) 35%, var(--bg));
+      }
+
+      .toc-list {
+        display: flex;
+        flex-wrap: wrap;
+        flex-wrap: balance;
+        align-items: center;
+        gap: 0.4rem 1.35rem;
+      }
+
+      .toc-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding-block: 0.25rem;
+        font-family: var(--font-display);
+        font-size: 1.02rem;
+        letter-spacing: 0.12em;
+        color: var(--dim);
+        transition: color 0.15s ease;
+
+        &::before {
+          content: "";
+          inline-size: 0.36rem;
+          block-size: 0.36rem;
+          border-radius: 50%;
+          background-color: var(--accent);
+        }
+
+        &:hover {
+          color: var(--text);
+        }
+      }
+
+      /* Main Manual Body */
+      .manual-main {
+        padding-block: clamp(1.75rem, 4vw, 3rem) clamp(3.5rem, 6vw, 5.5rem);
+        display: flex;
+        flex-direction: column;
+        gap: clamp(2.75rem, 5vw, 4rem);
+      }
+
+      .manual-section {
+        scroll-margin-block-start: 1.5rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.15rem;
+      }
+
+      .sec-head {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        padding-block-end: 0.65rem;
+        border-block-end: 1px solid color-mix(in oklab, var(--grid) 55%, var(--bg));
+      }
+
+      .sec-dot {
+        flex: 0 0 auto;
+        inline-size: 0.5rem;
+        block-size: 0.5rem;
+        border-radius: 50%;
+        background-color: var(--accent);
+      }
+
+      .sec-title {
+        font-family: var(--font-display);
+        font-size: clamp(1.45rem, 2.6vw, 1.9rem);
+        font-weight: 400;
+        letter-spacing: 0.13em;
+        color: var(--text);
+      }
+
+      .sec-lead {
+        color: var(--muted);
+        max-inline-size: 62ch;
+      }
+
+      .sub-title {
+        font-family: var(--font-display);
+        font-size: 1.15rem;
+        font-weight: 400;
+        letter-spacing: 0.12em;
+        color: var(--accent);
+        margin-block-start: 0.65rem;
+      }
+
+      /* Keycap badges */
+      kbd {
+        display: inline-block;
+        padding: 0.08rem 0.42rem;
+        border: 1px solid var(--grid-hi);
+        border-radius: 4px;
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+        line-height: 1.4;
+        letter-spacing: 0.04em;
+        color: var(--text);
+        background-color: var(--surface);
+        white-space: nowrap;
+      }
+
+      kbd.k-a { border-color: var(--enc-a); color: var(--enc-a); }
+      kbd.k-b { border-color: var(--enc-b); color: var(--enc-b); }
+      kbd.k-c { border-color: var(--enc-c); color: var(--enc-c); }
+      kbd.k-d { border-color: var(--enc-d); color: var(--enc-d); }
+      kbd.k-r { border-color: var(--rec-red); color: var(--rec-red); }
+      kbd.k-y { border-color: var(--amber); color: var(--amber); }
+
+      /* Responsive Reference Tables (Modern Web Guidance container-query pattern) */
+      .table-wrap {
+        overflow-x: auto;
+        max-inline-size: 100%;
+        container-type: inline-size;
+      }
+
+      .ref-table {
+        inline-size: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        text-align: start;
+      }
+
+      .ref-table caption {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      .ref-table thead th {
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        font-weight: 500;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--dim);
+        padding: 0.55rem 0.75rem 0.55rem 0;
+        border-block-end: 1px solid var(--grid);
+      }
+
+      .ref-table tbody th,
+      .ref-table tbody td {
+        padding: 0.65rem 0.9rem 0.65rem 0;
+        border-block-end: 1px solid color-mix(in oklab, var(--grid) 38%, var(--bg));
+        vertical-align: top;
+      }
+
+      .ref-table tbody th {
+        font-weight: 400;
+        color: var(--text);
+        inline-size: 15.5rem;
+        white-space: nowrap;
+      }
+
+      .ref-table tbody td {
+        color: var(--muted);
+      }
+
+      .ref-table tbody tr:last-child th,
+      .ref-table tbody tr:last-child td {
+        border-block-end: 0;
+      }
+
+      @container (width < 34rem) {
+        .ref-table,
+        .ref-table thead,
+        .ref-table tbody,
+        .ref-table tr,
+        .ref-table th,
+        .ref-table td {
+          display: block;
+        }
+
+        .ref-table thead {
+          display: none;
+        }
+
+        .ref-table tbody tr {
+          padding-block: 0.75rem;
+          border-block-end: 1px solid color-mix(in oklab, var(--grid) 45%, var(--bg));
+        }
+
+        .ref-table tbody tr:last-child {
+          border-block-end: 0;
+        }
+
+        .ref-table tbody th,
+        .ref-table tbody td {
+          inline-size: auto;
+          white-space: normal;
+          padding: 0.15rem 0;
+          border-block-end: 0;
+        }
+
+        .ref-table tbody th {
+          margin-block-end: 0.25rem;
+        }
+      }
+
+      /* Compact 4-knob inline pills for views */
+      .knob-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr));
+        gap: 0.85rem;
+      }
+
+      .knob-box {
+        border: 1px solid color-mix(in oklab, var(--grid) 60%, var(--bg));
+        border-radius: 8px;
+        corner-shape: squircle;
+        padding: 0.9rem 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+      }
+
+      .knob-box-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+
+      .knob-box-title {
+        font-family: var(--font-display);
+        font-size: 1.05rem;
+        letter-spacing: 0.1em;
+        color: var(--text);
+      }
+
+      .knob-box-btn {
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.1em;
+        color: var(--dim);
+      }
+
+      .knob-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        font-size: 0.86rem;
+        color: var(--muted);
+      }
+
+      .knob-list li {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: baseline;
+        gap: 0.5rem;
+      }
+
+      .note-line {
+        font-size: 0.86rem;
+        color: var(--dim);
+        border-inline-start: 2px solid var(--accent);
+        padding-inline-start: 0.85rem;
+        max-inline-size: 62ch;
+      }
+
+      .step-list {
+        list-style: decimal;
+        padding-inline-start: 1.3rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        color: var(--muted);
+        max-inline-size: 62ch;
+      }
+
+      .step-list li::marker {
+        font-family: var(--font-mono);
+        color: var(--accent);
+      }
+
+      pre {
+        margin: 0;
+        padding: 0.85rem 1rem;
+        border: 1px solid color-mix(in oklab, var(--grid) 60%, var(--bg));
+        border-radius: 6px;
+        background-color: var(--surface);
+        overflow-x: auto;
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+        line-height: 1.55;
+        color: var(--text);
+      }
+    }
+
+    @media (forced-colors: active) {
+      :root {
+        --bg: Canvas;
+        --text: CanvasText;
+        --muted: CanvasText;
+        --dim: GrayText;
+        --grid: CanvasText;
+        --grid-hi: Highlight;
+        --accent: Highlight;
+      }
+
+      kbd,
+      .knob-box {
+        border: 1px solid CanvasText;
+      }
+
+      .nav-link[aria-current="page"]::before {
+        background-color: Highlight;
+        border-color: Highlight;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-row">
+      <div class="brand-title-line">
+        <a href="./index.html" class="site-title">EP1 OS</a>
+        <span class="encoder-dots" aria-hidden="true">
+          <span class="enc-dot" data-accent="cyan"></span>
+          <span class="enc-dot" data-accent="orange"></span>
+          <span class="enc-dot" data-accent="pink"></span>
+          <span class="enc-dot" data-accent="violet"></span>
+        </span>
+      </div>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./index.html" class="nav-link">VIEWS</a>
+        <a href="./manual.html" class="nav-link" aria-current="page">MANUAL</a>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="toc-bar" aria-label="Manual sections">
+    <div class="content-shell">
+      <ul class="toc-list">
+        <li><a href="#install" class="toc-link" data-accent="cyan">INSTALL</a></li>
+        <li><a href="#basics" class="toc-link" data-accent="white">BASICS</a></li>
+        <li><a href="#sound" class="toc-link" data-accent="cyan">SOUND</a></li>
+        <li><a href="#tape" class="toc-link" data-accent="red">TAPE + FX</a></li>
+        <li><a href="#sequencer" class="toc-link" data-accent="amber">SEQUENCER</a></li>
+        <li><a href="#memory" class="toc-link" data-accent="violet">MEM + PROJECTS</a></li>
+        <li><a href="#setup" class="toc-link" data-accent="leaf">SETUP + I/O</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <main class="content-shell manual-main">
+    <h1 class="sec-title">MANUAL</h1>
+
+    <!-- 0. INSTALL -->
+    <section id="install" class="manual-section" data-accent="cyan">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">INSTALL</h2>
+      </div>
+      <p class="sec-lead">
+        EP1 OS flashes onto a Sonicware ELZ_1 play using its built-in update mode. It only replaces the main system image and leaves the factory bootloader and stock preset flash untouched, so you can always go back to stock firmware.
+      </p>
+
+      <h3 class="sub-title">FLASHING TO HARDWARE</h3>
+      <ol class="step-list">
+        <li>Format an SD card as <code>FAT32</code> and copy <code>ELZ_1 play.bin</code> to the root folder. Keep a backup of Sonicware's stock <code>ELZ_1 play.bin</code> somewhere safe.</li>
+        <li>With the ELZ_1 play powered off (ideally plugged into AC/USB power), insert the SD card.</li>
+        <li>Hold <kbd>1</kbd> (SYNTH) and press <kbd>POWER</kbd> to enter System Update Mode.</li>
+        <li>Press <kbd>OK</kbd> to flash and wait for the unit to finish and reboot into EP1 OS.</li>
+      </ol>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Boot options and recovery">
+        <table class="ref-table">
+          <caption>Boot options, SD override, and returning to stock</caption>
+          <thead>
+            <tr>
+              <th scope="col">Task</th>
+              <th scope="col">How</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Normal boot</th>
+              <td>Press <kbd>POWER</kbd>. Boots straight from internal flash (an SD card isn't needed to boot, only to save projects, patches, samples, and WAVs).</td>
+            </tr>
+            <tr>
+              <th scope="row">Test a build from SD</th>
+              <td>Drop <code>ELZBOOT.BIN</code> on the root of the SD card and hold <kbd>FN</kbd> while powering on. Boots the SD build without touching internal flash.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hardware diagnostic</th>
+              <td>Hold <kbd>FN</kbd> at power-on with no <code>ELZBOOT.BIN</code> on the SD card.</td>
+            </tr>
+            <tr>
+              <th scope="row">Return to stock</th>
+              <td>Put Sonicware's official <code>ELZ_1 play.bin</code> on the SD card, hold <kbd>1</kbd> (SYNTH) + <kbd>POWER</kbd>, and press <kbd>OK</kbd>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="sub-title">BUILDING FROM SOURCE</h3>
+      <p class="sec-lead">
+        Firmware builds need TI C6000 CGT 8.5.0.LTS under <code>toolchains/ti-cgt-c6000/ti-cgt-c6000_8.5.0.LTS</code> and a copy of <code>ELZ_1_play_V3_1_149.zip</code> in the repo root (used as the update container carrier).
+      </p>
+      <pre tabindex="0" role="region" aria-label="Build commands"><code># Build firmware (/ELZBOOT.BIN + flashable ELZ_1 play.bin)
+python platform/elz1play/firmware/build_firmware.py
+python platform/elz1play/firmware/build_internal_flash.py
+
+# Build Windows desktop simulator (MSYS2 UCRT64 g++)
+python platform/desktop/build_sim.py</code></pre>
+    </section>
+
+    <!-- 1. BASICS -->
+    <section id="basics" class="manual-section" data-accent="white">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">BASICS</h2>
+      </div>
+      <p class="sec-lead">
+        Colors match the knobs. Whatever is cyan on screen moves with <kbd class="k-a">A</kbd>, orange with <kbd class="k-b">B</kbd>, pink with <kbd class="k-c">C</kbd>, and violet with <kbd class="k-d">D</kbd>. All five encoders are infinite and relative, so switching engines or tabs never causes values to jump.
+      </p>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Global hardware buttons">
+        <table class="ref-table">
+          <caption>Global hardware buttons and shortcuts</caption>
+          <thead>
+            <tr>
+              <th scope="col">Control</th>
+              <th scope="col">What it does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><kbd>1</kbd> – <kbd>7</kbd></th>
+              <td>Jump to Engine, Shape/Layer, Motion, Filter, Setup, Project, or Tone/FX. The active button lights up.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>LOOP</kbd> / <kbd>PTN</kbd> / <kbd>MEM</kbd></th>
+              <td>Jump to the 4-track Tape recorder, Endless Sequencer, or Patch/Sample/RAM browser.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>TYPE</kbd> or <kbd>+</kbd> / <kbd>-</kbd></th>
+              <td>Switches engines or sub-tabs on sound screens. On Tape, <kbd>TYPE</kbd> scrubs the playhead.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>FN</kbd> + any knob</th>
+              <td>Fine adjustment (quarter-size steps), or reaches secondary parameters marked on screen.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>OCT -</kbd> / <kbd>OCT +</kbd></th>
+              <td>Shifts the keyboard from -2 to +2 octaves. LED colors: cyan (-1), blue (-2), yellow (+1), red (+2).</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>METRO</kbd></th>
+              <td>Opens the Metronome popup. <kbd>TYPE</kbd> click on/off, <kbd class="k-a">A</kbd> BPM, <kbd class="k-b">B</kbd> count-in beats, <kbd class="k-c">C</kbd> snap on/off, <kbd class="k-d">D</kbd> volume. <kbd>PLAY</kbd> also toggles the click while open.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>SAVE</kbd></th>
+              <td>Saves whatever you're working on to SD: the project on Tape/Project/Sequencer, a sample on <kbd>MEM</kbd> &gt; SMP (or <kbd>FN</kbd> + <kbd>SAVE</kbd> on Sampler/Drum), or the active patch everywhere else.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hold <kbd>POWER</kbd></th>
+              <td>Mutes audio, auto-saves your project, tape, pattern, patch, settings, and live sample to SD, then powers off.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 2. SOUND ENGINES, SHAPE, MOTION, FILTER, TONE -->
+    <section id="sound" class="manual-section" data-accent="cyan">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">SOUND</h2>
+      </div>
+      <p class="sec-lead">
+        Each of the four engines keeps its own patch and EQ/FX state. Use <kbd>TYPE</kbd> (or <kbd>+</kbd> / <kbd>-</kbd>) on any view to step through its tabs.
+      </p>
+
+      <div class="knob-grid">
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">ENGINE · SYNTH</h3>
+            <span class="knob-box-btn">BTN 1</span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Layer A level</span></li>
+            <li><kbd class="k-b">B</kbd><span>Layer B level</span></li>
+            <li><kbd class="k-c">C</kbd><span>Layer C level</span></li>
+            <li><kbd class="k-d">D</kbd><span>Drift (bends cylinder into torus)</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">ENGINE · STR</h3>
+            <span class="knob-box-btn">BTN 1 / 2</span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Pluck to Bow amount</span></li>
+            <li><kbd class="k-b">B</kbd><span>String damping</span></li>
+            <li><kbd class="k-c">C</kbd><span>Acoustic body resonance</span></li>
+            <li><kbd class="k-d">D</kbd><span>Brightness / overtones</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">ENGINE · SMP / DRM</h3>
+            <span class="knob-box-btn">BTN 1</span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Sample / slice start</span></li>
+            <li><kbd class="k-b">B</kbd><span>Sample / slice end</span></li>
+            <li><kbd class="k-c">C</kbd><span>Tune / slice pitch</span></li>
+            <li><kbd class="k-d">D</kbd><span>Loop (SMP) or Gain (DRM)</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">SHAPE · LAYER / SMP</h3>
+            <span class="knob-box-btn">BTN 2</span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Wave shape (SYNTH) / Start</span></li>
+            <li><kbd class="k-b">B</kbd><span>Octave (<kbd>FN</kbd>+<kbd class="k-b">B</kbd> semi) / End</span></li>
+            <li><kbd class="k-c">C</kbd><span>Detune / FWD-REV (SMP)</span></li>
+            <li><kbd class="k-d">D</kbd><span>Morph / WARP (<kbd>FN</kbd>+<kbd class="k-d">D</kbd> loop)</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">MOTION · AMP / MOD / LFO</h3>
+            <span class="knob-box-btn">BTN 3</span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Attack / LFO rate</span></li>
+            <li><kbd class="k-b">B</kbd><span>Decay / LFO depth</span></li>
+            <li><kbd class="k-c">C</kbd><span>Sustain / LFO wave</span></li>
+            <li><kbd class="k-d">D</kbd><span>Release / Mod amt (<kbd>FN</kbd>+<kbd class="k-d">D</kbd> rel) / Target</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">FILTER · LP / HP / BP / NOTCH</h3>
+            <span class="knob-box-btn">BTN 4</span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Cutoff frequency</span></li>
+            <li><kbd class="k-b">B</kbd><span>Resonance</span></li>
+            <li><kbd class="k-c">C</kbd><span>Drive</span></li>
+            <li><kbd class="k-d">D</kbd><span>Key tracking</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">TONE · EQ / DLY / RVB</h3>
+            <span class="knob-box-btn">BTN 7</span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Low / Delay mix / Reverb mix</span></li>
+            <li><kbd class="k-b">B</kbd><span>Mid / Delay ms / Room size</span></li>
+            <li><kbd class="k-c">C</kbd><span>High / Feedback / Tape sat</span></li>
+            <li><kbd class="k-d">D</kbd><span>Mid freq / Sat (globe) / Out</span></li>
+          </ul>
+        </article>
+      </div>
+
+      <h3 class="sub-title">SAMPLING</h3>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Sampling controls">
+        <table class="ref-table">
+          <caption>Sampling controls on SMP and DRM</caption>
+          <thead>
+            <tr>
+              <th scope="col">Combo</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><kbd>X</kbd> on <kbd>1</kbd> SMP / DRM</th>
+              <td>Switches record input between external audio (USB-C if streaming, else 3.5 mm Aux/Mic) and <kbd>TAPE</kbd> (resamples your 4-track mix + FX).</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>OK</kbd> on <kbd>1</kbd> SMP / DRM</th>
+              <td>Starts recording; press <kbd>OK</kbd> again to stop and auto-normalize. When set to TAPE, it starts and stops tape playback automatically.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>FN</kbd> + <kbd>TYPE</kbd> on <kbd>3</kbd></th>
+              <td>Cycles the modulation destination (CUT, RES, PCH, SHP, LYB, PAN) on MOD or LFO.</td>
+            </tr>
+            <tr>
+              <th scope="row">Any key on DRM</th>
+              <td>Selects that key's slice for editing on <kbd>1</kbd> or zoomed-in on <kbd>2</kbd>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3. TAPE & FX -->
+    <section id="tape" class="manual-section" data-accent="red">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">TAPE + FX</h2>
+      </div>
+      <p class="sec-lead">
+        Press <kbd>LOOP</kbd> or any track button (<kbd>1</kbd>–<kbd>4</kbd>, <kbd>ALL</kbd>) to open the 4-track tape recorder. Tape recording and editing only fire while you're on the Tape screen, so you won't record by mistake from another page.
+      </p>
+
+      <h3 class="sub-title">RECORDING + TRANSPORT</h3>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Tape recording and transport">
+        <table class="ref-table">
+          <caption>Tape recording and transport shortcuts</caption>
+          <thead>
+            <tr>
+              <th scope="col">Combo</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><kbd>PLAY</kbd></th>
+              <td>Plays or stops the tape.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hold <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd></th>
+              <td>Punch-in records onto that track while held (starts instantly if you hit a key right away). Let go to stop both recording and tape.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>OK</kbd></th>
+              <td>Counts in (tape waits during the countdown), then records onto the selected track. Tap <kbd>OK</kbd> or any track button to stop recording and tape.</td>
+            </tr>
+            <tr>
+              <th scope="row">Double-tap <kbd>1</kbd>–<kbd>4</kbd> or <kbd>ALL</kbd></th>
+              <td>Jumps the playhead back to <code>0.0</code> for all four tracks.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hold multiple <kbd>1</kbd>–<kbd>4</kbd></th>
+              <td>Selects several tracks at once, or tap <kbd>ALL</kbd> to select all four.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>MUTE</kbd> or <kbd>FN</kbd> + <kbd>1</kbd>–<kbd>4</kbd></th>
+              <td>Mutes/unmutes selected track(s), or toggles a specific track directly. <kbd>FN</kbd> + <kbd>ALL</kbd> unmutes everything.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="sub-title">EDITING, COPY/PASTE + CLEAR</h3>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Tape editing shortcuts">
+        <table class="ref-table">
+          <caption>Tape clip editing, copy/paste, and clear combos</caption>
+          <thead>
+            <tr>
+              <th scope="col">Combo</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><kbd>X</kbd> (nothing selected)</th>
+              <td>Splits the clip at the playhead.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>Y</kbd> (empty clipboard)</th>
+              <td>Cycles snap mode: <code>OFF</code> → <code>BEAT</code> → <code>BAR</code> → <code>CLIP</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hold <kbd>FN</kbd> + turn <kbd>TYPE</kbd></th>
+              <td>Highlights a time range on the selected track(s). Press <kbd>X</kbd> to copy it, scrub to a new spot, then press <kbd>Y</kbd> to paste.</td>
+            </tr>
+            <tr>
+              <th scope="row">Double-tap <kbd>FN</kbd> over a clip</th>
+              <td>First double-tap selects and copies that whole clip. Double-tap <kbd>FN</kbd> again over any clip to paste it flush against the end of that clip.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>FN</kbd> + <kbd>X</kbd> / <kbd>FN</kbd> + <kbd>Y</kbd></th>
+              <td>Undo / Redo.</td>
+            </tr>
+            <tr>
+              <th scope="row">Tap <kbd>CLR</kbd></th>
+              <td>Cancels FX placement, clears a selection/clipboard, or deletes the clip or FX under the playhead. Fires on release.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hold <kbd>CLR</kbd> + <kbd>1</kbd>–<kbd>4</kbd> / <kbd>ALL</kbd></th>
+              <td>Wipes an entire track, or all four tracks.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="sub-title">NON-DESTRUCTIVE TAPE FX + KNOBS</h3>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Tape FX and encoder controls">
+        <table class="ref-table">
+          <caption>Tape FX placement and context-sensitive knobs</caption>
+          <thead>
+            <tr>
+              <th scope="col">Combo</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><kbd>MENU</kbd> → <kbd>TYPE</kbd> → <kbd>MENU</kbd></th>
+              <td>Drops an FX start point at the playhead, scrubs to the end, and places the FX block. Tap <kbd>CLR</kbd> before finishing to cancel.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hold <kbd>MENU</kbd> + <kbd>1</kbd>–<kbd>4</kbd> / <kbd>ALL</kbd></th>
+              <td>Applies an FX across the entire length of that track (or all four tracks).</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>UP</kbd> / <kbd>DOWN</kbd> over an FX</th>
+              <td>Switches the FX type: <code>SPEED</code>, <code>VOL</code>, <code>GRAIN</code>, <code>FILT</code>, <code>CRUSH</code>, <code>SPACE</code>. Turn <kbd class="k-a">A</kbd>–<kbd class="k-d">D</kbd> to tweak its four parameters.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd class="k-a">A</kbd> <kbd class="k-b">B</kbd> <kbd class="k-c">C</kbd> <kbd class="k-d">D</kbd> over a clip</th>
+              <td>Clip speed (25–400%), gain (0–200%), pan, fade ms (<kbd>FN</kbd> + <kbd class="k-d">D</kbd> reverses the clip). <kbd>+</kbd> / <kbd>-</kbd> nudges the last touched clip parameter.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd class="k-a">A</kbd> <kbd class="k-b">B</kbd> <kbd class="k-c">C</kbd> <kbd class="k-d">D</kbd> on empty tape</th>
+              <td>Tape speed (-400% to +400%), selected track volume (0–200%), scrub position, loop toggle (loops from <code>0.0</code> to the last recorded audio).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 4. ENDLESS SEQUENCER -->
+    <section id="sequencer" class="manual-section" data-accent="amber">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">ENDLESS SEQUENCER</h2>
+      </div>
+      <p class="sec-lead">
+        Press <kbd>PTN</kbd> to open the polyphonic Endless Sequencer. Pressing keys together logs a chord onto a single step instead of spreading them across separate steps.
+      </p>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Endless Sequencer shortcuts">
+        <table class="ref-table">
+          <caption>Endless Sequencer controls</caption>
+          <thead>
+            <tr>
+              <th scope="col">Combo</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><kbd>OK</kbd> (or turn <kbd>TYPE</kbd>)</th>
+              <td>Toggles step recording on/off. When on, play notes or chords to append steps.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hold key + <kbd>+</kbd></th>
+              <td>Extends that note into the next step as a continuous tie (shown as a connected blue bar, distinct from playing the same note twice).</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>+</kbd> (or <kbd>Y</kbd>)</th>
+              <td>Adds a rest step when no key is held.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>-</kbd> (or <kbd>X</kbd>)</th>
+              <td>Deletes the last step.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>CLR</kbd> (or <kbd>FN</kbd> + <kbd>X</kbd>)</th>
+              <td>Clears the entire sequence.</td>
+            </tr>
+            <tr>
+              <th scope="row">Hold key(s) while stopped</th>
+              <td>With step rec off, plays the sequence transposed to the key(s) you're holding. Hold multiple keys to layer transpositions in sync.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>PLAY</kbd></th>
+              <td>Starts or stops latched playback. While playing, tapping a key queues a transpose for the next loop repeat without sounding a stray note.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd class="k-a">A</kbd> / <kbd class="k-b">B</kbd> / <kbd class="k-c">C</kbd> / <kbd class="k-d">D</kbd></th>
+              <td>Step rate (<code>1/4</code>, <code>1/8</code>, <code>1/16</code>, <code>1/32</code>), swing, gate length, and BPM.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. MEMORY & PROJECTS -->
+    <section id="memory" class="manual-section" data-accent="violet">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">MEM + PROJECTS</h2>
+      </div>
+      <p class="sec-lead">
+        Everything persists on the FAT32 SD card. Sampler and drum patches automatically save and reload their own WAV audio alongside the patch settings.
+      </p>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Memory, Projects, and Name Editor controls">
+        <table class="ref-table">
+          <caption>Memory, Project, and Name Editor shortcuts</caption>
+          <thead>
+            <tr>
+              <th scope="col">Where / Combo</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><kbd>MEM</kbd> tabs</th>
+              <td>Turn <kbd>TYPE</kbd>, <kbd class="k-b">B</kbd>, or press <kbd>+</kbd> / <kbd>-</kbd> to switch between <code>PATCH</code>, <code>SMP</code>, and <code>RAM</code>. Scroll slots with <kbd>UP</kbd> / <kbd>DOWN</kbd> or <kbd class="k-a">A</kbd>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>OK</kbd> / <kbd>X</kbd> / <kbd>Y</kbd> on MEM</th>
+              <td><kbd>OK</kbd> loads (or saves into an empty slot; prompts if you have unsaved edits: <kbd>OK</kbd> save &amp; name, <kbd>CLR</kbd> discard). <kbd>X</kbd> deletes. <kbd>Y</kbd> renames.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>6</kbd> Project Hub</th>
+              <td>Use <kbd>UP</kbd> / <kbd>DOWN</kbd> (or <kbd>TYPE</kbd> / <kbd class="k-a">A</kbd>) and <kbd>OK</kbd> to Save, Retitle, Switch Project, Export a 48 kHz stereo WAV mixdown, or Delete.</td>
+            </tr>
+            <tr>
+              <th scope="row">Switch Project list</th>
+              <td><kbd>OK</kbd> opens a project or starts <code>+ NEW PROJECT</code>. <kbd>X</kbd> deletes, <kbd>Y</kbd> retitles, <kbd>CLR</kbd> goes back to the active project hub.</td>
+            </tr>
+            <tr>
+              <th scope="row">Name Editor</th>
+              <td><kbd class="k-a">A</kbd>, <kbd>TYPE</kbd>, or <kbd>UP</kbd> / <kbd>DOWN</kbd> picks the letter. <kbd class="k-b">B</kbd> or <kbd>+</kbd> / <kbd>-</kbd> moves the cursor (past the end adds a letter). <kbd>OK</kbd> confirms. <kbd>CLR</kbd> backspaces from the end or cancels.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6. SETUP & HARDWARE I/O -->
+    <section id="setup" class="manual-section" data-accent="leaf">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">SETUP + I/O</h2>
+      </div>
+      <p class="sec-lead">
+        Press <kbd>5</kbd> for Setup. Each encoder owns one setting directly—no cursor scrolling needed.
+      </p>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Setup encoders and hardware ports">
+        <table class="ref-table">
+          <caption>Setup controls and physical I/O</caption>
+          <thead>
+            <tr>
+              <th scope="col">Control / Port</th>
+              <th scope="col">What it does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><kbd>TYPE</kbd></th>
+              <td>Tempo (40–240 BPM). Hold <kbd>FN</kbd> for 0.5 BPM steps.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd class="k-a">A</kbd> (<kbd>FN</kbd> + <kbd class="k-a">A</kbd>)</th>
+              <td>Aux/Mic preamp gain from <code>0 dB</code> Line-In up to <code>+54 dB</code> Mic (turns on 2.5V mic bias past 45%). Hold <kbd>FN</kbd> + <kbd class="k-a">A</kbd> to toggle live input monitoring.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd class="k-b">B</kbd></th>
+              <td>MIDI channel (1–16).</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd class="k-c">C</kbd> (<kbd>FN</kbd> + <kbd class="k-c">C</kbd>)</th>
+              <td>Keyboard velocity curve (<code>OFF</code>, <code>SOFT</code>, <code>LINEAR</code>, <code>HARD</code>, <code>WIDE</code>) with live curve graph. Hold <kbd>FN</kbd> + <kbd class="k-c">C</kbd> to toggle Retro / Minimal style.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd class="k-d">D</kbd></th>
+              <td>Auto Save on/off (restores your live session on power-up).</td>
+            </tr>
+            <tr>
+              <th scope="row">USB-C</th>
+              <td>Class-compliant 48 kHz stereo audio in/out and USB-MIDI in/out. Incoming USB audio feeds the sampler and monitor bus automatically.</td>
+            </tr>
+            <tr>
+              <th scope="row">5-Pin MIDI IN / OUT</th>
+              <td>Full-range notes, GM drum mapping on Drum Slicer, Program Change patch recall, CC 123 All Notes Off, and sequencer MIDI output.</td>
+            </tr>
+            <tr>
+              <th scope="row">AUX IN / HP / LINE OUT</th>
+              <td>Stereo 3.5 mm Aux In (0 dB line level and live thru by default), stereo Headphones with automatic plug detect, and stereo Line Out L/R.</td>
+            </tr>
+            <tr>
+              <th scope="row">SYNC IN / OUT</th>
+              <td>Analog 2 PPQN clock. Incoming pulses lock BPM automatically; Sync Out pulses whenever Tape, Sequencer, or Metronome is running.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note-line">
+        Battery / AC status sits at the top right of every screen—a cyan plug when powered over USB/AC, or a 4-bar battery icon on batteries.
+      </p>
+    </section>
+  </main>
+</body>
+</html>
