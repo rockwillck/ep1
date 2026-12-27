@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>EP1 OS</title>
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="./favicon.png">
+  <style>
+    @layer reset, base, components, utilities;
+
+    @font-face {
+      font-family: "Bubbler One";
+      src: url("./fonts/BubblerOne-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      /* Exact ELZ_1 play firmware RGB565 palette tokens (core/hal/hal_types.h) */
+      --bg: #000000;
+      --surface: #0e0e16;
+      --surface-2: #181822;
+      --grid: #4a4e5e;
+      --grid-hi: #6c7288;
+      --text: #ffffff;
+      --muted: #b8bccc;
+      --dim: #9297ab;
+
+      /* 4-Encoder Hardware Palette */
+      --enc-a: #38d8ff;   /* A: Electric Cyan */
+      --enc-b: #ff8638;   /* B: Sunset Orange */
+      --enc-c: #ff4ca8;   /* C: Hot Neon Pink */
+      --enc-d: #b67cff;   /* D: Cosmic Violet */
+
+      /* Expressive Status Accents */
+      --amber: #ffcc36;
+      --leaf: #40ec94;
+      --rec-red: #ff262e;
+
+      --font-display: "Bubbler One", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+
+      --page-max: 86rem;
+      --page-pad: clamp(1rem, 3vw, 2.5rem);
+      --accent: var(--enc-a);
+
+      color-scheme: dark;
+    }
+
+    @layer reset {
+      html {
+        box-sizing: border-box;
+        background-color: var(--bg);
+        color: var(--text);
+        scrollbar-gutter: stable;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      body,
+      h1,
+      h2,
+      p,
+      figure,
+      ul,
+      dl,
+      dd {
+        margin: 0;
+      }
+
+      ul {
+        padding: 0;
+        list-style: none;
+      }
+
+      img,
+      svg {
+        display: block;
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+    }
+
+    @layer base {
+      body {
+        min-block-size: 100dvb;
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: var(--font-display);
+        line-height: 1.35;
+        letter-spacing: 0.06em;
+        text-rendering: optimizeLegibility;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--enc-a);
+        outline-offset: 3px;
+      }
+    }
+
+    @layer components {
+      /* Semantic accent tokens (passed via data-accent, zero inline styles) */
+      [data-accent="cyan"]   { --accent: var(--enc-a); }
+      [data-accent="orange"] { --accent: var(--enc-b); }
+      [data-accent="pink"]   { --accent: var(--enc-c); }
+      [data-accent="violet"] { --accent: var(--enc-d); }
+      [data-accent="amber"]  { --accent: var(--amber); }
+      [data-accent="leaf"]   { --accent: var(--leaf); }
+      [data-accent="red"]    { --accent: var(--rec-red); }
+      [data-accent="white"]  { --accent: var(--text); }
+
+      .shell {
+        max-inline-size: var(--page-max);
+        margin-inline: auto;
+        padding-inline: var(--page-pad);
+      }
+
+      /* Whisper-minimal top bar echoing draw_minimal_header() */
+      .site-header {
+        padding-block: clamp(1.25rem, 3vw, 2.25rem) clamp(1rem, 2vw, 1.5rem);
+        border-block-end: 1px solid color-mix(in oklab, var(--grid) 55%, var(--bg));
+      }
+
+      .header-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: safe center;
+        justify-content: space-between;
+        gap: 1rem 1.5rem;
+      }
+
+      .brand {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        min-inline-size: 0;
+      }
+
+      .brand-title-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.75rem;
+      }
+
+      .site-title {
+        font-family: var(--font-display);
+        font-size: clamp(1.85rem, 3.6vw, 2.75rem);
+        font-weight: 400;
+        letter-spacing: 0.14em;
+        line-height: 1.05;
+        color: var(--text);
+      }
+
+      .encoder-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding-block-end: 0.25rem;
+      }
+
+      .enc-dot {
+        inline-size: 0.45rem;
+        block-size: 0.45rem;
+        border-radius: 50%;
+        background-color: var(--accent);
+      }
+
+      /* Bare minimal filter tabs echoing draw_min_tabs() (zero underlines!) */
+      .filter-bar {
+        padding-block: clamp(1.1rem, 2.4vw, 1.75rem);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: safe center;
+        justify-content: space-between;
+        gap: 0.85rem 1.5rem;
+      }
+
+      .filter-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        flex-wrap: balance;
+        align-items: center;
+        gap: 0.35rem 1.25rem;
+      }
+
+      .filter-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.42rem;
+        padding-block: 0.35rem;
+        padding-inline: 0.15rem;
+        font-family: var(--font-display);
+        font-size: 1.05rem;
+        letter-spacing: 0.12em;
+        color: var(--dim);
+        transition: color 0.16s ease;
+
+        &::before {
+          content: "";
+          inline-size: 0.38rem;
+          block-size: 0.38rem;
+          border-radius: 50%;
+          border: 1px solid var(--grid);
+          background-color: transparent;
+          transition: background-color 0.16s ease, border-color 0.16s ease;
+        }
+
+        &:hover:not([aria-pressed="true"]) {
+          color: var(--muted);
+        }
+
+        &[aria-pressed="true"] {
+          color: var(--accent);
+
+          &::before {
+            border-color: var(--accent);
+            background-color: var(--accent);
+          }
+        }
+      }
+
+      .filter-count {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        letter-spacing: 0.12em;
+        color: var(--dim);
+        margin-inline-start: auto;
+      }
+
+      /* Main 240x320 Screen Image Grid */
+      .gallery-main {
+        padding-block-end: clamp(3rem, 6vw, 5rem);
+      }
+
+      .gallery-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+        gap: clamp(1.35rem, 2.5vw, 2.25rem) clamp(1rem, 2vw, 1.65rem);
+      }
+
+      .screen-card {
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+        min-inline-size: 0;
+      }
+
+      .screen-card[hidden] {
+        display: none;
+      }
+
+      .screen-trigger {
+        display: block;
+        inline-size: 100%;
+        padding: 0;
+        background-color: var(--bg);
+        border: 1px solid color-mix(in oklab, var(--grid) 72%, var(--bg));
+        border-radius: 8px;
+        corner-shape: squircle;
+        overflow: clip;
+        transition: border-color 0.18s ease, transform 0.2s ease;
+
+        &:hover,
+        &:focus-visible {
+          border-color: var(--accent);
+        }
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .screen-trigger:hover {
+          transform: translateY(-3px);
+        }
+      }
+
+      .screen-img {
+        inline-size: 100%;
+        block-size: auto;
+        aspect-ratio: 3 / 4;
+        background-color: var(--bg);
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+      }
+
+      /* Bare OP-1 footer caption floating directly on pure #000000 black */
+      .screen-caption {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.6rem;
+        padding-inline: 0.15rem;
+      }
+
+      .cap-name {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-family: var(--font-display);
+        font-size: 1rem;
+        letter-spacing: 0.1em;
+        color: var(--text);
+        min-inline-size: 0;
+      }
+
+      .cap-dot {
+        flex: 0 0 auto;
+        inline-size: 0.38rem;
+        block-size: 0.38rem;
+        border-radius: 50%;
+        background-color: var(--accent);
+      }
+
+      .cap-hw {
+        flex: 0 0 auto;
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.1em;
+        color: var(--dim);
+      }
+
+      /* Native Top-Layer Lightbox <dialog> (Modern Web Guidance compliant!) */
+      .lightbox {
+        padding: 0;
+        border: 1px solid var(--grid-hi);
+        border-radius: 10px;
+        corner-shape: squircle;
+        background-color: var(--bg);
+        color: var(--text);
+        max-inline-size: min(46rem, 94dvw);
+        max-block-size: 92dvb;
+        inline-size: 100%;
+        margin: auto;
+        overflow: auto;
+        overscroll-behavior: contain;
+
+        /* Closed/exit state for top-layer discrete transition */
+        opacity: 0;
+        transition-property: opacity, transform, display, overlay;
+        transition-duration: 0.24s;
+        transition-timing-function: ease-out;
+        transition-behavior: allow-discrete;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .lightbox {
+          transform: scale(0.95);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .lightbox {
+          transition-duration: 0.1s;
+        }
+      }
+
+      .lightbox:modal {
+        overscroll-behavior: contain;
+      }
+
+      .lightbox::backdrop {
+        overflow: hidden;
+        overscroll-behavior: contain;
+        background-color: rgb(0 0 0 / 0);
+        transition-property: background-color, display, overlay;
+        transition-duration: 0.24s;
+        transition-timing-function: ease-out;
+        transition-behavior: allow-discrete;
+      }
+
+      .lightbox[open]:where(:not([data-closing])) {
+        display: block;
+        opacity: 1;
+
+        @starting-style {
+          opacity: 0;
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+          transform: scale(1);
+
+          @starting-style {
+            transform: scale(0.95);
+          }
+        }
+
+        &::backdrop {
+          background-color: rgb(0 0 0 / 0.86);
+          backdrop-filter: blur(4px);
+
+          @starting-style {
+            background-color: rgb(0 0 0 / 0);
+          }
+        }
+      }
+
+      .lb-shell {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.5rem;
+        padding: clamp(1rem, 2.5vw, 1.75rem);
+      }
+
+      @media (min-width: 42rem) {
+        .lb-shell {
+          grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
+          align-items: start;
+        }
+      }
+
+      .lb-frame {
+        border: 1px solid var(--accent);
+        border-radius: 6px;
+        overflow: clip;
+        background-color: var(--bg);
+      }
+
+      .lb-img {
+        inline-size: 100%;
+        block-size: auto;
+        aspect-ratio: 3 / 4;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+      }
+
+      .lb-info {
+        display: flex;
+        flex-direction: column;
+        gap: 1.15rem;
+        min-inline-size: 0;
+      }
+
+      .lb-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+
+      .lb-title {
+        font-family: var(--font-display);
+        font-size: clamp(1.5rem, 2.6vw, 2rem);
+        font-weight: 400;
+        letter-spacing: 0.12em;
+        line-height: 1.1;
+        color: var(--text);
+      }
+
+      .lb-close {
+        flex: 0 0 auto;
+        min-inline-size: 2.25rem;
+        min-block-size: 2.25rem;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--grid);
+        border-radius: 6px;
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+        color: var(--muted);
+        transition: border-color 0.15s ease, color 0.15s ease;
+
+        &:hover {
+          border-color: var(--text);
+          color: var(--text);
+        }
+      }
+
+      .lb-desc {
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        font-size: 0.92rem;
+        line-height: 1.55;
+        letter-spacing: 0.01em;
+        color: var(--muted);
+      }
+
+      /* 4-Encoder live readout echoing draw_knob_min() */
+      .lb-knobs {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.6rem;
+        padding-block: 0.9rem;
+        border-block: 1px solid color-mix(in oklab, var(--grid) 55%, var(--bg));
+      }
+
+      .lb-knob {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        min-inline-size: 0;
+      }
+
+      .lb-knob-id {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.1em;
+        color: var(--accent);
+      }
+
+      .lb-knob-name {
+        font-family: var(--font-display);
+        font-size: 0.95rem;
+        letter-spacing: 0.08em;
+        color: var(--text);
+      }
+
+      .lb-nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-block-start: auto;
+      }
+
+      .lb-nav-btn {
+        padding: 0.45rem 0.85rem;
+        border: 1px solid var(--grid);
+        border-radius: 6px;
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        letter-spacing: 0.12em;
+        color: var(--muted);
+        transition: border-color 0.15s ease, color 0.15s ease;
+
+        &:hover {
+          border-color: var(--accent);
+          color: var(--text);
+        }
+      }
+
+      .lb-counter {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        letter-spacing: 0.14em;
+        color: var(--dim);
+      }
+    }
+
+    @layer utilities {
+      .sr-only {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    }
+
+    @media (forced-colors: active) {
+      :root {
+        --bg: Canvas;
+        --text: CanvasText;
+        --muted: CanvasText;
+        --dim: GrayText;
+        --grid: CanvasText;
+        --grid-hi: Highlight;
+        --accent: Highlight;
+      }
+
+      .screen-trigger,
+      .lightbox,
+      .lb-close,
+      .lb-nav-btn {
+        border: 1px solid ButtonText;
+      }
+
+      .filter-btn[aria-pressed="true"]::before {
+        background-color: Highlight;
+        border-color: Highlight;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-row">
+      <div class="brand">
+        <div class="brand-title-line">
+          <h1 class="site-title">EP1 OS</h1>
+          <span class="encoder-dots" aria-hidden="true">
+            <span class="enc-dot" data-accent="cyan"></span>
+            <span class="enc-dot" data-accent="orange"></span>
+            <span class="enc-dot" data-accent="pink"></span>
+            <span class="enc-dot" data-accent="violet"></span>
+          </span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell gallery-main">
+    <nav class="filter-bar" aria-label="Filter interface views">
+      <div class="filter-tabs" role="group" aria-label="View categories">
+        <button type="button" class="filter-btn" data-filter="all" data-accent="white" aria-pressed="true">ALL</button>
+        <button type="button" class="filter-btn" data-filter="engine" data-accent="cyan" aria-pressed="false">ENGINE</button>
+        <button type="button" class="filter-btn" data-filter="shape" data-accent="cyan" aria-pressed="false">SHAPE</button>
+        <button type="button" class="filter-btn" data-filter="motion" data-accent="amber" aria-pressed="false">MOTION</button>
+        <button type="button" class="filter-btn" data-filter="filter" data-accent="violet" aria-pressed="false">FILTER</button>
+        <button type="button" class="filter-btn" data-filter="tone" data-accent="orange" aria-pressed="false">TONE</button>
+        <button type="button" class="filter-btn" data-filter="tape" data-accent="red" aria-pressed="false">TAPE + SEQ</button>
+        <button type="button" class="filter-btn" data-filter="system" data-accent="leaf" aria-pressed="false">SYSTEM</button>
+      </div>
+      <p class="filter-count" id="filter-count" aria-live="polite">30 / 30 SCREENS</p>
+    </nav>
+
+    <section class="gallery-grid" id="gallery-grid" aria-label="All 30 EP1 OS views">
+      <!-- 01-04: ENGINE -->
+      <figure class="screen-card" data-group="engine" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="0" aria-label="Inspect ENGINE / SYNTH view">
+          <img class="screen-img" src="./screens/01-engine-synth.png" alt="ENGINE SYNTH view showing a 3D wireframe cylinder bending into a torus with cyan, orange, and pink layered synth waveforms" width="480" height="640" fetchpriority="high">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>ENGINE / SYNTH</span>
+          <span class="cap-hw">BTN 1</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="engine" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="1" aria-label="Inspect ENGINE / STR view">
+          <img class="screen-img" src="./screens/02-engine-string.png" alt="ENGINE STR view showing four vibrating physical strings, concentric body rings, a vertical cyan bow, and bridge damper" width="480" height="640" fetchpriority="high">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>ENGINE / STR</span>
+          <span class="cap-hw">BTN 1</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="engine" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="2" aria-label="Inspect ENGINE / SMP view">
+          <img class="screen-img" src="./screens/03-engine-sampler.png" alt="ENGINE SMP chromatic sampler view with pink waveform, cyan start and orange end markers, violet loop arrow, and live USB input level meter" width="480" height="640">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>ENGINE / SMP</span>
+          <span class="cap-hw">BTN 1</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="engine" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="3" aria-label="Inspect ENGINE / DRM view">
+          <img class="screen-img" src="./screens/04-engine-drum.png" alt="ENGINE DRM drum slicer view displaying waveform peaks, 16 slice markers, and highlighted active slice on Key 4" width="480" height="640">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>ENGINE / DRM</span>
+          <span class="cap-hw">BTN 1</span>
+        </figcaption>
+      </figure>
+
+      <!-- 05-08: SHAPE / LAYER -->
+      <figure class="screen-card" data-group="shape" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="4" aria-label="Inspect LAYER / A view">
+          <img class="screen-img" src="./screens/05-layer-wave.png" alt="LAYER A oscillator editor showing a bold cyan sawtooth wave, pink detuned twin wave, orange octave ticks, and violet morph cursor" width="480" height="640">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>LAYER / A</span>
+          <span class="cap-hw">BTN 2</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="shape" data-accent="pink">
+        <button type="button" class="screen-trigger" data-index="5" aria-label="Inspect STR BODY view">
+          <img class="screen-img" src="./screens/06-layer-str-body.png" alt="STR BODY view showing a stylized figure-eight acoustic guitar soundbox with violet harmonic rays, orange damper block, and cyan bow" width="480" height="640">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>STR BODY</span>
+          <span class="cap-hw">BTN 2</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="shape" data-accent="violet">
+        <button type="button" class="screen-trigger" data-index="6" aria-label="Inspect SMP MODE view">
+          <img class="screen-img" src="./screens/07-layer-smp-mode.png" alt="SMP MODE view showing the constant-speed violet WARP ring with timing ticks, pink forward direction arrow, and sample window bar" width="480" height="640">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>SMP MODE</span>
+          <span class="cap-hw">BTN 2</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="shape" data-accent="orange">
+        <button type="button" class="screen-trigger" data-index="7" aria-label="Inspect SLICE view">
+          <img class="screen-img" src="./screens/08-layer-slice.png" alt="SLICE view zoomed into a single Drum Slicer region on Key 4 with gain ceiling brackets and center pitch dot" width="480" height="640">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>SLICE</span>
+          <span class="cap-hw">BTN 2</span>
+        </figcaption>
+      </figure>
+
+      <!-- 09-11: MOTION -->
+      <figure class="screen-card" data-group="motion" data-accent="amber">
+        <button type="button" class="screen-trigger" data-index="8" aria-label="Inspect MOTION / AMP view">
+          <img class="screen-img" src="./screens/09-motion-amp.png" alt="MOTION AMP view depicting an ADSR envelope as a color-coded skatepark quarter-pipe ramp with a minimalist skateboarder grinding the pink sustain rail" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MOTION / AMP</span>
+          <span class="cap-hw">BTN 3</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="motion" data-accent="amber">
+        <button type="button" class="screen-trigger" data-index="9" aria-label="Inspect MOTION / MOD view">
+          <img class="screen-img" src="./screens/10-motion-mod.png" alt="MOTION MOD view showing a color-coded stretching cat silhouette forming the modulation envelope with a two-finger walking hand along its back" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MOTION / MOD</span>
+          <span class="cap-hw">BTN 3</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="motion" data-accent="leaf">
+        <button type="button" class="screen-trigger" data-index="10" aria-label="Inspect MOTION / LFO view">
+          <img class="screen-img" src="./screens/11-motion-lfo.png" alt="MOTION LFO view featuring a minimalist green frog silhouette whose pink tongue swings like a pendulum along a dotted orange arc with a cyan rate ring" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MOTION / LFO</span>
+          <span class="cap-hw">BTN 3</span>
+        </figcaption>
+      </figure>
+
+      <!-- 12-15: FILTER (RETROFUTURE SHADED ARTWORK) -->
+      <figure class="screen-card" data-group="filter" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="11" aria-label="Inspect FILTER / LP view">
+          <img class="screen-img" src="./screens/12-filter-lp.png" alt="FILTER LP retrofuture shaded blooming cyan lotus with five translucent petals, curling orange stamens, violet stem leaves, and glowing pink pollen" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>FILTER / LP</span>
+          <span class="cap-hw">BTN 4</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="filter" data-accent="violet">
+        <button type="button" class="screen-trigger" data-index="12" aria-label="Inspect FILTER / HP view">
+          <img class="screen-img" src="./screens/13-filter-hp.png" alt="FILTER HP retrofuture bioluminescent shaded jellyfish with flowing violet and rose tentacles and rising glowing bubbles" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>FILTER / HP</span>
+          <span class="cap-hw">BTN 4</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="filter" data-accent="pink">
+        <button type="button" class="screen-trigger" data-index="13" aria-label="Inspect FILTER / BP view">
+          <img class="screen-img" src="./screens/14-filter-bp.png" alt="FILTER BP retrofuture airbrushed sculpted nose and corner-locked glossy pink parted lips responding to formant bandpass cutoff" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>FILTER / BP</span>
+          <span class="cap-hw">BTN 4</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="filter" data-accent="violet">
+        <button type="button" class="screen-trigger" data-index="14" aria-label="Inspect FILTER / NOTCH view">
+          <img class="screen-img" src="./screens/15-filter-notch.png" alt="FILTER NOTCH retrofuture alien fingertip and five-finger human hand touching at a blazing violet cosmic halo and four-point star flare" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>FILTER / NOTCH</span>
+          <span class="cap-hw">BTN 4</span>
+        </figcaption>
+      </figure>
+
+      <!-- 16-19: TONE / FX -->
+      <figure class="screen-card" data-group="tone" data-accent="orange">
+        <button type="button" class="screen-trigger" data-index="15" aria-label="Inspect TONE / EQ view">
+          <img class="screen-img" src="./screens/16-tone-eq.png" alt="TONE EQ view depicting three minimalist singing choir silhouettes representing Bass, Alto on a violet frequency slider, and Soprano" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / EQ</span>
+          <span class="cap-hw">BTN 7</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="tone" data-accent="orange">
+        <button type="button" class="screen-trigger" data-index="16" aria-label="Inspect TONE / DLY Map view">
+          <img class="screen-img" src="./screens/17-tone-delay-map.png" alt="TONE DLY flat world map projection with dotted cyan airline flight route and a solid white bird carrying a cyan letter between cities" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / DLY MAP</span>
+          <span class="cap-hw">BTN 7</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="tone" data-accent="violet">
+        <button type="button" class="screen-trigger" data-index="17" aria-label="Inspect TONE / DLY Globe view">
+          <img class="screen-img" src="./screens/18-tone-delay-globe.png" alt="TONE DLY 3D spherical globe projection at 100 percent saturation with curved meridians, pink echo rings, white bird, and 3-bar battery readout" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / DLY GLOBE</span>
+          <span class="cap-hw">BTN 7</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="tone" data-accent="orange">
+        <button type="button" class="screen-trigger" data-index="18" aria-label="Inspect TONE / RVB view">
+          <img class="screen-img" src="./screens/19-tone-reverb.png" alt="TONE RVB 3D one-point perspective acoustic room with vintage hi-fi speaker, cyan sound wave arcs, sofa, and radiant violet ceiling bulb" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / RVB</span>
+          <span class="cap-hw">BTN 7</span>
+        </figcaption>
+      </figure>
+
+      <!-- 20-22: TAPE & SEQUENCER -->
+      <figure class="screen-card" data-group="tape" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="19" aria-label="Inspect TAPE / PLAY view">
+          <img class="screen-img" src="./screens/20-tape-play.png" alt="TAPE playback view with spinning orange and cyan cassette reels, four colored waveform lanes, and non-destructive FX SPACE overlay clip" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TAPE / PLAY + FX</span>
+          <span class="cap-hw">LOOP</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="tape" data-accent="red">
+        <button type="button" class="screen-trigger" data-index="20" aria-label="Inspect TAPE / REC view">
+          <img class="screen-img" src="./screens/21-tape-rec.png" alt="TAPE recording view with glowing vivid red cassette reels, red playhead needle, and Track 2 armed for punch-in recording" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TAPE / REC</span>
+          <span class="cap-hw">LOOP</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="tape" data-accent="white">
+        <button type="button" class="screen-trigger" data-index="21" aria-label="Inspect Endless Sequencer view">
+          <img class="screen-img" src="./screens/22-seq-endless.png" alt="Endless Sequencer polyphonic view featuring a giant smooth Bubbler One numeral 8, chord indicator dots, transpose badge, and articulated vs tied step strip" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>Endless Sequencer</span>
+          <span class="cap-hw">PTN</span>
+        </figcaption>
+      </figure>
+
+      <!-- 23-30: LIBRARY, PROJECTS & SYSTEM -->
+      <figure class="screen-card" data-group="system" data-accent="white">
+        <button type="button" class="screen-trigger" data-index="22" aria-label="Inspect MEM / PATCH view">
+          <img class="screen-img" src="./screens/23-mem-patch.png" alt="MEM PATCH library view listing factory and user synth, string, sampler, and drum patches with active and unsaved indicator dots" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MEM / PATCH</span>
+          <span class="cap-hw">MEM</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="system" data-accent="orange">
+        <button type="button" class="screen-trigger" data-index="23" aria-label="Inspect MEM / SMP view">
+          <img class="screen-img" src="./screens/24-mem-sample.png" alt="MEM SMP sample bank listing Demo Kit and SD-saved user WAV recordings with duration readouts" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MEM / SMP</span>
+          <span class="cap-hw">MEM</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="system" data-accent="leaf">
+        <button type="button" class="screen-trigger" data-index="24" aria-label="Inspect MEM / RAM view">
+          <img class="screen-img" src="./screens/25-mem-ram.png" alt="MEM RAM telemetry view displaying DDR2 tape pool and sample pool usage bars, SD readiness, auto-save status, and power state" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MEM / RAM</span>
+          <span class="cap-hw">MEM</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="system" data-accent="violet">
+        <button type="button" class="screen-trigger" data-index="25" aria-label="Inspect PROJECT Hub view">
+          <img class="screen-img" src="./screens/26-project-hub.png" alt="PROJECT hub view for NIGHT_TAPE displaying 118 BPM, four colored track usage dots, SD status, and project management actions" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>PROJECT</span>
+          <span class="cap-hw">BTN 6</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="system" data-accent="violet">
+        <button type="button" class="screen-trigger" data-index="26" aria-label="Inspect PROJECT / SWITCH view">
+          <img class="screen-img" src="./screens/27-project-switch.png" alt="PROJECT SWITCH browser listing New Project and saved multi-track project slots with colored track dots" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>PROJECT / SWITCH</span>
+          <span class="cap-hw">BTN 6</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="system" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="27" aria-label="Inspect SETUP view">
+          <img class="screen-img" src="./screens/28-setup.png" alt="SETUP view showing direct 5-encoder controls for Tempo, Aux/Mic gain, MIDI Channel, Velocity response curve preview, Auto Save, and live DSP telemetry" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>SETUP</span>
+          <span class="cap-hw">BTN 5</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="system" data-accent="amber">
+        <button type="button" class="screen-trigger" data-index="28" aria-label="Inspect METRONOME overlay">
+          <img class="screen-img" src="./screens/29-popup-metronome.png" alt="METRONOME overlay floating over the Tape view with amber border and direct TYPE, A, B, C, D controls for Click, BPM, Count-in, Snap, and Volume" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>METRONOME</span>
+          <span class="cap-hw">METRO</span>
+        </figcaption>
+      </figure>
+
+      <figure class="screen-card" data-group="system" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="29" aria-label="Inspect SHUTTING DOWN screen">
+          <img class="screen-img" src="./screens/30-shutdown.png" alt="SHUTTING DOWN minimalist screen with a cyan and white power icon centered above SHUTTING DOWN and SAVING STATE" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>SHUTTING DOWN</span>
+          <span class="cap-hw">POWER</span>
+        </figcaption>
+      </figure>
+    </section>
+  </main>
+
+  <!-- Native Modal Lightbox Dialog (closedby="any" + cross-browser fallback) -->
+  <dialog class="lightbox" id="screen-lightbox" closedby="any" aria-labelledby="lb-title">
+    <div class="lb-shell">
+      <div class="lb-frame" id="lb-frame">
+        <img class="lb-img" id="lb-img" src="" alt="" width="480" height="640">
+      </div>
+
+      <div class="lb-info">
+        <div class="lb-top">
+          <h1 class="lb-title" id="lb-title">VIEW</h1>
+          <button type="button" class="lb-close" id="lb-close" aria-label="Close screen preview" autofocus>✕</button>
+        </div>
+
+        <p class="lb-desc" id="lb-desc"></p>
+
+        <dl class="lb-knobs" id="lb-knobs" aria-label="Hardware encoder mapping">
+          <div class="lb-knob" data-accent="cyan">
+            <dt class="lb-knob-id"><span class="cap-dot" aria-hidden="true"></span>A</dt>
+            <dd class="lb-knob-name" id="lb-k0">—</dd>
+          </div>
+          <div class="lb-knob" data-accent="orange">
+            <dt class="lb-knob-id"><span class="cap-dot" aria-hidden="true"></span>B</dt>
+            <dd class="lb-knob-name" id="lb-k1">—</dd>
+          </div>
+          <div class="lb-knob" data-accent="pink">
+            <dt class="lb-knob-id"><span class="cap-dot" aria-hidden="true"></span>C</dt>
+            <dd class="lb-knob-name" id="lb-k2">—</dd>
+          </div>
+          <div class="lb-knob" data-accent="violet">
+            <dt class="lb-knob-id"><span class="cap-dot" aria-hidden="true"></span>D</dt>
+            <dd class="lb-knob-name" id="lb-k3">—</dd>
+          </div>
+        </dl>
+
+        <div class="lb-nav">
+          <button type="button" class="lb-nav-btn" id="lb-prev" aria-label="Previous screen">← PREV</button>
+          <span class="lb-counter" id="lb-counter">01 / 30</span>
+          <button type="button" class="lb-nav-btn" id="lb-next" aria-label="Next screen">NEXT →</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    (() => {
+      const SCREENS = [
+        { title: "ENGINE / SYNTH",    hw: "BTN 1 · ENGINE",   accent: "cyan",   src: "./screens/01-engine-synth.png",    knobs: ["A LVL", "B LVL", "C LVL", "DRIFT"],  desc: "3-layer polyphonic wave synthesizer mapped onto a 3D glass cylinder that bends smoothly into a torus as Drift increases." },
+        { title: "ENGINE / STR",      hw: "BTN 1 · ENGINE",   accent: "cyan",   src: "./screens/02-engine-string.png",   knobs: ["BOW",   "DAMP",  "BODY",  "TONE"],   desc: "Karplus-Strong plucked and bowed physical string engine with pitch-responsive vibrating strings, vertical bow, and overtone glints." },
+        { title: "ENGINE / SMP",      hw: "BTN 1 · ENGINE",   accent: "cyan",   src: "./screens/03-engine-sampler.png",  knobs: ["STRT",  "END",   "TUNE",  "LOOP"],   desc: "Chromatic melodic sampler with live USB/MIC/AUX/TAPE recording meter, start/end trim markers, and return loop arrow." },
+        { title: "ENGINE / DRM",      hw: "BTN 1 · ENGINE",   accent: "cyan",   src: "./screens/04-engine-drum.png",     knobs: ["STRT",  "END",   "PTCH",  "GAIN"],   desc: "37-key transient drum slicer with per-key slice start/end bounds, pitch offset, and gain ceiling brackets." },
+        { title: "LAYER / A",         hw: "BTN 2 · SHAPE",    accent: "cyan",   src: "./screens/05-layer-wave.png",      knobs: ["WAVE",  "OCT",   "DET",   "SHP"],    desc: "Per-layer oscillator editor showing waveform cycle density, twin detuned ghost wave, and pulse-width morph cursor." },
+        { title: "STR BODY",          hw: "BTN 2 · SHAPE",    accent: "pink",   src: "./screens/06-layer-str-body.png",  knobs: ["BOW",   "DAMP",  "BODY",  "TONE"],   desc: "Figure-8 acoustic soundbox cross-section scaling body resonance rings, radiant harmonic tone rays, and bridge damper width." },
+        { title: "SMP MODE",          hw: "BTN 2 · SHAPE",    accent: "violet", src: "./screens/07-layer-smp-mode.png",  knobs: ["STRT",  "END",   "DIR",   "WARP"],   desc: "Sample playback direction and constant-speed granular WARP pitch-shift vs classic tape repitch toggle." },
+        { title: "SLICE",             hw: "BTN 2 · SHAPE",    accent: "orange", src: "./screens/08-layer-slice.png",     knobs: ["STRT",  "END",   "PTCH",  "GAIN"],   desc: "Zoomed single-slice waveform editor for fine-tuning individual drum hits on the 37-key keyboard." },
+        { title: "MOTION / AMP",      hw: "BTN 3 · MOTION",   accent: "amber",  src: "./screens/09-motion-amp.png",      knobs: ["ATK",   "DEC",   "SUS",   "REL"],    desc: "Amplitude ADSR sculpted as a skatepark quarter-pipe funbox where the skater rides the envelope and grinds the sustain rail." },
+        { title: "MOTION / MOD",      hw: "BTN 3 · MOTION",   accent: "amber",  src: "./screens/10-motion-mod.png",      knobs: ["ATK",   "DEC",   "SUS",   "AMT"],    desc: "Modulation envelope visualized as a color-coded stretching cat silhouette with a 2-finger walking hand following live notes." },
+        { title: "MOTION / LFO",      hw: "BTN 3 · MOTION",   accent: "leaf",   src: "./screens/11-motion-lfo.png",      knobs: ["RATE",  "AMT",   "WAVE",  "TGT"],    desc: "Sitting frog silhouette whose pink tongue swings like a pendulum along the modulation depth arc with a cyan speed ring." },
+        { title: "FILTER / LP",       hw: "BTN 4 · FILTER",   accent: "cyan",   src: "./screens/12-filter-lp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Retrofuture shaded translucent lotus whose five airbrushed petals bloom open with cutoff, stamens with resonance, and pollen with drive." },
+        { title: "FILTER / HP",       hw: "BTN 4 · FILTER",   accent: "violet", src: "./screens/13-filter-hp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Bioluminescent shaded jellyfish rising with high-pass cutoff, inflating with resonance, and trailing keytrack-reactive tentacles." },
+        { title: "FILTER / BP",       hw: "BTN 4 · FILTER",   accent: "pink",   src: "./screens/14-filter-bp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Airbrushed sculpted nose and corner-locked glossy pink lips parting smoothly to visualize bandpass vowel formant filtering." },
+        { title: "FILTER / NOTCH",    hw: "BTN 4 · FILTER",   accent: "violet", src: "./screens/15-filter-notch.png",    knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Alien fingertip and 5-finger human hand converging toward a blazing violet cosmic star-flare as notch frequency sweeps." },
+        { title: "TONE / EQ",         hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/16-tone-eq.png",         knobs: ["LOW",   "MID",   "HIGH",  "FREQ"],   desc: "3-band master EQ rendered as a minimalist choir—Bass, Alto sliding along the mid-frequency rail, and Soprano singing live." },
+        { title: "TONE / DLY MAP",    hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/17-tone-delay-map.png",  knobs: ["MIX",   "MS",    "FDBK",  "SAT"],    desc: "Flat airline flight-route world map at 0% saturation where a solid white bird carries a cyan letter between delay cities." },
+        { title: "TONE / DLY GLOBE",  hw: "BTN 7 · TONE",     accent: "violet", src: "./screens/18-tone-delay-globe.png",knobs: ["MIX",   "MS",    "FDBK",  "SAT"],    desc: "Dialing SAT warps the flat delay map smoothly onto a 3D wireframe spherical globe with curved parallels and radar echo rings." },
+        { title: "TONE / RVB",        hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/19-tone-reverb.png",     knobs: ["RVB",   "SIZE",  "SAT",   "OUT"],    desc: "True 1-point perspective acoustic room whose back wall, hi-fi speaker, sofa, sound arcs, and ceiling bulb scale with room size." },
+        { title: "TAPE / PLAY + FX",  hw: "LOOP · TAPE",      accent: "cyan",   src: "./screens/20-tape-play.png",       knobs: ["MIX",   "TIM",   "FB",    "TON"],    desc: "4-track 60 MiB DDR2 cassette tape recorder with non-destructive clip editing and timeline-placed FX overlays (Speed, Vol, Grain, Filter, Crush, Space)." },
+        { title: "TAPE / REC",        hw: "LOOP · RECORD",    accent: "red",    src: "./screens/21-tape-rec.png",        knobs: ["SPD",   "VOL",   "POS",   "LOOP"],   desc: "Live punch-in tape recording state with glowing red cassette reels, red track needle, and instant overdub capture." },
+        { title: "Endless Sequencer", hw: "PTN · SEQUENCER",  accent: "white",  src: "./screens/22-seq-endless.png",     knobs: ["RATE",  "SWNG",  "GATE",  "BPM"],    desc: "OP-1-inspired polyphonic Endless Sequencer with giant Bubbler One step numerals, chord dots, and articulated vs continuous tie strips." },
+        { title: "MEM / PATCH",       hw: "MEM · LIBRARY",    accent: "white",  src: "./screens/23-mem-patch.png",       knobs: ["OK:LD", "X:DEL", "Y:REN", "SAVE"],   desc: "14-slot patch library bundling synth, string, sampler, and drum kit presets alongside sample-dependent WAV audio on SD." },
+        { title: "MEM / SMP",         hw: "MEM · LIBRARY",    accent: "orange", src: "./screens/24-mem-sample.png",      knobs: ["OK:LD", "X:DEL", "Y:REN", "SAVE"],   desc: "SD card sample bank managing factory demo kits and custom normalized recordings from USB-C, Aux/Mic, or Tape resample." },
+        { title: "MEM / RAM",         hw: "MEM · TELEMETRY",  accent: "leaf",   src: "./screens/25-mem-ram.png",         knobs: ["TAPE",  "SMP",   "SD",    "PWR"],    desc: "Real-time DDR2 tape pool and sample pool allocation bars, FAT32 SD card status, auto-save state, and hardware power telemetry." },
+        { title: "PROJECT",           hw: "BTN 6 · PROJECT",  accent: "violet", src: "./screens/26-project-hub.png",     knobs: ["UP/DN", "OK",    "SAVE",  "WAV"],    desc: "Active project hub with 4-track usage badges and atomic SD actions for saving, retitling, switching, WAV mixdown export, and deleting." },
+        { title: "PROJECT / SWITCH",  hw: "BTN 6 · PROJECT",  accent: "violet", src: "./screens/27-project-switch.png",  knobs: ["OK",    "X:DEL", "Y:REN", "+NEW"],   desc: "Multi-project switcher showing occupied 4-track sessions on SD and instant creation of fresh workspaces." },
+        { title: "SETUP",             hw: "BTN 5 · SYSTEM",   accent: "cyan",   src: "./screens/28-setup.png",           knobs: ["AUX",   "MIDI",  "VEL",   "AUTO"],   desc: "Direct 5-encoder hardware configuration for Tempo/Sync, Aux/Mic preamp, MIDI channel, live velocity curve preview, and DSP/USB diagnostics." },
+        { title: "METRONOME",         hw: "METRO · OVERLAY",  accent: "amber",  src: "./screens/29-popup-metronome.png", knobs: ["BPM",   "COUNT", "SNAP",  "VOL"],    desc: "Clean amber-framed overlay mapped directly across TYPE, A, B, C, and D for instant click, tempo, count-in, snap, and volume control." },
+        { title: "SHUTTING DOWN",     hw: "POWER · SHUTDOWN", accent: "cyan",   src: "./screens/30-shutdown.png",        knobs: ["AUDIO", "LEDS",  "SD",    "LATCH"],  desc: "Minimalist shutdown screen displayed while muting audio, saving the full live project/patch/tape session to SD, and cleanly cutting power." }
+      ];
+
+      const grid = document.getElementById("gallery-grid");
+      const cards = Array.from(grid.querySelectorAll(".screen-card"));
+      const filterBtns = Array.from(document.querySelectorAll(".filter-btn"));
+      const filterCount = document.getElementById("filter-count");
+
+      const dialog = document.getElementById("screen-lightbox");
+      const lbFrame = document.getElementById("lb-frame");
+      const lbImg = document.getElementById("lb-img");
+      const lbTitle = document.getElementById("lb-title");
+      const lbDesc = document.getElementById("lb-desc");
+      const lbCounter = document.getElementById("lb-counter");
+      const lbClose = document.getElementById("lb-close");
+      const lbPrev = document.getElementById("lb-prev");
+      const lbNext = document.getElementById("lb-next");
+      const lbKnobs = [0, 1, 2, 3].map((i) => document.getElementById("lb-k" + i));
+
+      let activeFilter = "all";
+      let visibleIndices = SCREENS.map((_, i) => i);
+      let currentPos = 0;
+
+      function applyFilter(group) {
+        activeFilter = group;
+        visibleIndices = [];
+        cards.forEach((card, idx) => {
+          const match = group === "all" || card.dataset.group === group;
+          card.hidden = !match;
+          if (match) visibleIndices.push(idx);
+        });
+        filterBtns.forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.filter === group));
+        });
+        const shown = visibleIndices.length;
+        filterCount.textContent =
+          group === "all"
+            ? `${SCREENS.length} / ${SCREENS.length} SCREENS`
+            : `${shown} / ${SCREENS.length} SCREENS`;
+      }
+
+      filterBtns.forEach((btn) => {
+        btn.addEventListener("click", () => applyFilter(btn.dataset.filter));
+      });
+
+      function renderLightbox(pos) {
+        if (visibleIndices.length === 0) return;
+        currentPos = (pos + visibleIndices.length) % visibleIndices.length;
+        const idx = visibleIndices[currentPos];
+        const item = SCREENS[idx];
+        const cardImg = cards[idx].querySelector("img");
+
+        dialog.setAttribute("data-accent", item.accent);
+        lbFrame.setAttribute("data-accent", item.accent);
+        lbImg.src = item.src;
+        lbImg.alt = cardImg ? cardImg.alt : item.title;
+        lbTitle.textContent = item.title;
+        lbDesc.textContent = item.desc;
+        item.knobs.forEach((k, i) => { lbKnobs[i].textContent = k; });
+
+        const pad = (n) => String(n).padStart(2, "0");
+        lbCounter.textContent = `${pad(currentPos + 1)} / ${pad(visibleIndices.length)}`;
+      }
+
+      /* Modern Web Guidance top-layer exit animation feature detection & fallback */
+      let supportsDisplayTransition;
+      function canTransitionDisplay() {
+        if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+        if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+          return false;
+        }
+        const probe = document.createElement("div");
+        probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+        document.body.appendChild(probe);
+        getComputedStyle(probe).display;
+        probe.style.display = "none";
+        supportsDisplayTransition = getComputedStyle(probe).display === "block";
+        probe.remove();
+        return supportsDisplayTransition;
+      }
+
+      function supportsTopLayerExit() {
+        return Boolean(window.CSS?.supports?.("overlay", "auto") && canTransitionDisplay());
+      }
+
+      async function closeLightbox() {
+        if (!dialog.open) return;
+        if (!supportsTopLayerExit()) {
+          dialog.setAttribute("data-closing", "");
+          const animations = dialog.getAnimations({ subtree: true });
+          if (animations.length > 0) {
+            await Promise.race([
+              Promise.allSettled(animations.map((a) => a.finished)),
+              new Promise((r) => setTimeout(r, 400)),
+            ]);
+          }
+          if (!dialog.hasAttribute("data-closing")) return;
+          dialog.removeAttribute("data-closing");
+        }
+        dialog.close();
+      }
+
+      grid.addEventListener("click", (e) => {
+        const trigger = e.target.closest(".screen-trigger");
+        if (!trigger) return;
+        const idx = Number(trigger.dataset.index);
+        const pos = visibleIndices.indexOf(idx);
+        renderLightbox(pos >= 0 ? pos : 0);
+        dialog.removeAttribute("data-closing");
+        dialog.showModal();
+      });
+
+      lbClose.addEventListener("click", () => closeLightbox());
+      lbPrev.addEventListener("click", () => renderLightbox(currentPos - 1));
+      lbNext.addEventListener("click", () => renderLightbox(currentPos + 1));
+
+      dialog.addEventListener("keydown", (e) => {
+        if (!dialog.open) return;
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          renderLightbox(currentPos - 1);
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          renderLightbox(currentPos + 1);
+        }
+      });
+
+      dialog.addEventListener("cancel", (e) => {
+        if (!supportsTopLayerExit()) {
+          e.preventDefault();
+          closeLightbox();
+        }
+      });
+
+      dialog.addEventListener("close", () => {
+        dialog.returnValue = "";
+      });
+
+      /* Modern Web Guidance fallback for browsers without native closedby="any" (e.g. Safari) */
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const isOutside = (e) => {
+          const r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        let pressedOutside = false;
+        dialog.addEventListener("pointerdown", (e) => { pressedOutside = isOutside(e); });
+        dialog.addEventListener("pointerup", (e) => {
+          if (pressedOutside && isOutside(e)) closeLightbox();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+build/
+toolchains/
+*.o
+*.obj
+*.out
+*.exe
+*.dis
+*.text_idx
+*.zip
+*.bin
+*.BIN
+*.wav
+*.WAV
+*.ppm
+__pycache__/
+*.pyc
+.vscode/
