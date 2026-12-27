@@ -5,7 +5,7 @@ It changes the ELZ_1 Play from an experimental synthesizer to a more conventiona
 
 A full manual and set of all views is available on the [site](https://ep1.choi.kim).
 
-> **Download:** [**EP1 OS Beta Release (`ELZ_1 play.bin`)**](https://github.com/rockwillck/ep1/releases/tag/Beta)
+> **Download:** [**EP1 OS Beta Release (`ELZ_1.play.zip`)**](https://github.com/rockwillck/ep1/releases/tag/Beta)
 
 ![EP1 OS Views](site/ep1-views-grid.png)
 
@@ -15,17 +15,18 @@ EP1 OS flashes onto a Sonicware ELZ_1 Play using its built-in update mode. It on
 
 ### Flashing to hardware
 
-1. Download `ELZ_1 play.bin` from the [**Beta release**](https://github.com/rockwillck/ep1/releases/tag/Beta), format an SD card as `FAT32`, and copy the file to the root folder. Keep a backup of Sonicware's stock `ELZ_1 play.bin` somewhere safe.
-2. With the ELZ_1 Play powered off (ideally plugged into AC/USB power), insert the SD card.
-3. Hold **1 (SYNTH)** and press **POWER** to enter System Update Mode.
-4. Press **OK** to flash and wait for the unit to finish and reboot into EP1 OS.
+1. Download and unzip `ELZ_1.play.zip` from the [**Beta release**](https://github.com/rockwillck/ep1/releases/tag/Beta), format an SD card as `FAT32`, and copy `ELZ_1 play.bin` to the root folder. Keep a backup of Sonicware's stock `ELZ_1 play.bin` somewhere safe.
+2. With the ELZ_1 Play powered off, insert the SD card and connect the AC adapter (or use fresh AA batteries—don't lose power while flashing).
+3. Hold **1 (SYNTH)** and press **POWER** to open Boot Mode.
+4. Select **SYSTEM UPDATE**, press **OK**, then press **OK** again to confirm.
+5. Wait until the screen says **Please restart**, then power the unit off and back on.
 
 | Task | How |
 | --- | --- |
 | **Normal boot** | Press **POWER**. Boots straight from internal flash (no SD card needed to boot; keep a FAT32 SD card in to save projects, patches, samples, and WAV exports). |
 | **Test a build from SD** | Put `ELZBOOT.BIN` at the root of the SD card and hold **FN** while powering on. Runs the SD build without touching internal flash. |
 | **Hardware diagnostic** | Hold **FN** at power-on with no `ELZBOOT.BIN` on the SD card. |
-| **Return to stock** | Put Sonicware's official `ELZ_1 play.bin` on the SD card, hold **1 (SYNTH) + POWER**, and press **OK**. |
+| **Return to stock** | Put Sonicware's official `ELZ_1 play.bin` on the SD card, hold **1 (SYNTH) + POWER**, select **SYSTEM UPDATE**, press **OK** twice, and restart when prompted. |
 
 ### Building from source
 
@@ -167,7 +168,7 @@ Press **5** for Setup. Each encoder owns one setting directly—no cursor scroll
 | **AUX IN / HP / LINE OUT** | Stereo 3.5 mm Aux In (`0 dB` line level and live thru by default), stereo Headphones with automatic plug detect, and stereo Line Out L/R. |
 | **SYNC IN / OUT** | Analog 2 PPQN clock. Incoming pulses lock BPM automatically; Sync Out pulses whenever Tape, Sequencer, or Metronome is running. |
 
-Battery / AC status sits at the top right of every screen—a cyan plug when powered over USB/AC, or a 4-bar battery icon on batteries.
+Battery / AC status sits at the top right of every screen—a cyan plug when running on AC power, or a 4-bar battery icon on batteries.
 
 ## Repository
 Much of the work on EP1 OS was reverse engineering the ELZ_1 Play. The instrument has no signing or cryptographic signatures, so it was just a matter of mapping hardware to their respective codes and figuring out how to load the firmware using the built-in bootloader. A full hardware map is in `docs/hardware_map.md`.

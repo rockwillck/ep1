@@ -645,17 +645,18 @@
       <div class="release-banner">
         <div class="release-banner-text">
           <span class="release-banner-title">EP1 OS · BETA RELEASE</span>
-          <span class="release-banner-sub">Download <code>ELZ_1 play.bin</code> ready to flash onto your ELZ_1 play.</span>
+          <span class="release-banner-sub">Download <code>ELZ_1.play.zip</code> and unzip <code>ELZ_1 play.bin</code> to flash onto your ELZ_1 play.</span>
         </div>
         <a href="https://github.com/rockwillck/ep1/releases/tag/Beta" class="release-link">GET BETA RELEASE ↗</a>
       </div>
 
       <h3 class="sub-title">FLASHING TO HARDWARE</h3>
       <ol class="step-list">
-        <li>Download <code>ELZ_1 play.bin</code> from the <a href="https://github.com/rockwillck/ep1/releases/tag/Beta" class="inline-link">Beta release</a>, format an SD card as <code>FAT32</code>, and copy the file to the root folder. Keep a backup of Sonicware's stock <code>ELZ_1 play.bin</code> somewhere safe.</li>
-        <li>With the ELZ_1 play powered off (ideally plugged into AC/USB power), insert the SD card.</li>
-        <li>Hold <kbd>1</kbd> (SYNTH) and press <kbd>POWER</kbd> to enter System Update Mode.</li>
-        <li>Press <kbd>OK</kbd> to flash and wait for the unit to finish and reboot into EP1 OS.</li>
+        <li>Download and unzip <code>ELZ_1.play.zip</code> from the <a href="https://github.com/rockwillck/ep1/releases/tag/Beta" class="inline-link">Beta release</a>, format an SD card as <code>FAT32</code>, and copy <code>ELZ_1 play.bin</code> to the root folder. Keep a backup of Sonicware's stock <code>ELZ_1 play.bin</code> somewhere safe.</li>
+        <li>With the ELZ_1 play powered off, insert the SD card and connect the AC adapter (or use fresh AA batteries—don't lose power while flashing).</li>
+        <li>Hold <kbd>1</kbd> (SYNTH) and press <kbd>POWER</kbd> to open Boot Mode.</li>
+        <li>Select <code>SYSTEM UPDATE</code>, press <kbd>OK</kbd>, then press <kbd>OK</kbd> again to confirm.</li>
+        <li>Wait until the screen says <code>Please restart</code>, then power the unit off and back on.</li>
       </ol>
 
       <div class="table-wrap" tabindex="0" role="region" aria-label="Boot options and recovery">
@@ -682,7 +683,7 @@
             </tr>
             <tr>
               <th scope="row">Return to stock</th>
-              <td>Put Sonicware's official <code>ELZ_1 play.bin</code> on the SD card, hold <kbd>1</kbd> (SYNTH) + <kbd>POWER</kbd>, and press <kbd>OK</kbd>.</td>
+              <td>Put Sonicware's official <code>ELZ_1 play.bin</code> on the SD card, hold <kbd>1</kbd> (SYNTH) + <kbd>POWER</kbd>, select <code>SYSTEM UPDATE</code>, press <kbd>OK</kbd> twice, and restart when prompted.</td>
             </tr>
           </tbody>
         </table>
@@ -1182,7 +1183,7 @@ python platform/desktop/build_sim.py</code></pre>
         </table>
       </div>
       <p class="note-line">
-        Battery / AC status sits at the top right of every screen—a cyan plug when powered over USB/AC, or a 4-bar battery icon on batteries.
+        Battery / AC status sits at the top right of every screen—a cyan plug when running on AC power, or a 4-bar battery icon on batteries.
       </p>
     </section>
   </main>
