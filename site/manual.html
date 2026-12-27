@@ -214,6 +214,65 @@
         }
       }
 
+      .release-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.35rem 0.85rem;
+        border: 1px solid var(--enc-a);
+        border-radius: 6px;
+        corner-shape: squircle;
+        font-family: var(--font-display);
+        font-size: 1.05rem;
+        letter-spacing: 0.12em;
+        color: var(--enc-a);
+        text-decoration: none;
+        transition: background-color 0.16s ease, color 0.16s ease;
+
+        &:hover,
+        &:focus-visible {
+          background-color: var(--enc-a);
+          color: var(--bg);
+        }
+      }
+
+      .release-banner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.85rem 1.25rem;
+        padding: 0.95rem 1.15rem;
+        border: 1px solid var(--enc-a);
+        border-radius: 8px;
+        corner-shape: squircle;
+        background-color: var(--surface);
+      }
+
+      .release-banner-text {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+      }
+
+      .release-banner-title {
+        font-family: var(--font-display);
+        font-size: 1.18rem;
+        letter-spacing: 0.12em;
+        color: var(--text);
+      }
+
+      .release-banner-sub {
+        font-size: 0.86rem;
+        color: var(--muted);
+      }
+
+      .inline-link {
+        color: var(--enc-a);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
       /* Section Jump Bar */
       .toc-bar {
         padding-block: clamp(1.1rem, 2.2vw, 1.6rem);
@@ -522,7 +581,9 @@
       }
 
       kbd,
-      .knob-box {
+      .knob-box,
+      .release-link,
+      .release-banner {
         border: 1px solid CanvasText;
       }
 
@@ -549,6 +610,7 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="./index.html" class="nav-link">VIEWS</a>
         <a href="./manual.html" class="nav-link" aria-current="page">MANUAL</a>
+        <a href="https://github.com/rockwillck/ep1/releases/tag/Beta" class="release-link">DOWNLOAD BETA ↗</a>
       </nav>
     </div>
   </header>
@@ -580,9 +642,17 @@
         EP1 OS flashes onto a Sonicware ELZ_1 play using its built-in update mode. It only replaces the main system image and leaves the factory bootloader and stock preset flash untouched, so you can always go back to stock firmware.
       </p>
 
+      <div class="release-banner">
+        <div class="release-banner-text">
+          <span class="release-banner-title">EP1 OS · BETA RELEASE</span>
+          <span class="release-banner-sub">Download <code>ELZ_1 play.bin</code> ready to flash onto your ELZ_1 play.</span>
+        </div>
+        <a href="https://github.com/rockwillck/ep1/releases/tag/Beta" class="release-link">GET BETA RELEASE ↗</a>
+      </div>
+
       <h3 class="sub-title">FLASHING TO HARDWARE</h3>
       <ol class="step-list">
-        <li>Format an SD card as <code>FAT32</code> and copy <code>ELZ_1 play.bin</code> to the root folder. Keep a backup of Sonicware's stock <code>ELZ_1 play.bin</code> somewhere safe.</li>
+        <li>Download <code>ELZ_1 play.bin</code> from the <a href="https://github.com/rockwillck/ep1/releases/tag/Beta" class="inline-link">Beta release</a>, format an SD card as <code>FAT32</code>, and copy the file to the root folder. Keep a backup of Sonicware's stock <code>ELZ_1 play.bin</code> somewhere safe.</li>
         <li>With the ELZ_1 play powered off (ideally plugged into AC/USB power), insert the SD card.</li>
         <li>Hold <kbd>1</kbd> (SYNTH) and press <kbd>POWER</kbd> to enter System Update Mode.</li>
         <li>Press <kbd>OK</kbd> to flash and wait for the unit to finish and reboot into EP1 OS.</li>

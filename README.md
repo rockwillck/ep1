@@ -5,6 +5,8 @@ It changes the ELZ_1 Play from an experimental synthesizer to a more conventiona
 
 A full manual and set of all views is available on the [site](https://ep1.choi.kim).
 
+> **Download:** [**EP1 OS Beta Release (`ELZ_1 play.bin`)**](https://github.com/rockwillck/ep1/releases/tag/Beta)
+
 ![EP1 OS Views](site/ep1-views-grid.png)
 
 ## Install
@@ -13,7 +15,7 @@ EP1 OS flashes onto a Sonicware ELZ_1 Play using its built-in update mode. It on
 
 ### Flashing to hardware
 
-1. Format an SD card as `FAT32` and copy `ELZ_1 play.bin` to the root folder. Keep a backup of Sonicware's stock `ELZ_1 play.bin` somewhere safe.
+1. Download `ELZ_1 play.bin` from the [**Beta release**](https://github.com/rockwillck/ep1/releases/tag/Beta), format an SD card as `FAT32`, and copy the file to the root folder. Keep a backup of Sonicware's stock `ELZ_1 play.bin` somewhere safe.
 2. With the ELZ_1 Play powered off (ideally plugged into AC/USB power), insert the SD card.
 3. Hold **1 (SYNTH)** and press **POWER** to enter System Update Mode.
 4. Press **OK** to flash and wait for the unit to finish and reboot into EP1 OS.
