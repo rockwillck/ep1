@@ -247,7 +247,19 @@
         line-height: 1.55;
         letter-spacing: 0.01em;
         color: var(--muted);
-        max-inline-size: 64ch;
+        max-inline-size: 68ch;
+
+        & a {
+          color: var(--text);
+          text-decoration: underline;
+          text-decoration-color: var(--enc-a);
+          text-underline-offset: 3px;
+          transition: color 0.15s ease;
+
+          &:hover {
+            color: var(--enc-a);
+          }
+        }
       }
 
       /* Bare minimal filter tabs echoing draw_min_tabs() (zero underlines!) */
@@ -686,7 +698,7 @@
 
   <main class="shell gallery-main">
     <p class="intro-copy">
-      Drop-in firmware replacement for the Sonicware ELZ_1 Play—turning it into a groovebox with a 4-track tape looper, polyphonic endless sequencer, sampler and drum slicer, 3-layer synth, and physical string engine.
+      Drop-in firmware replacement for the <a href="https://sonicware.jp/pages/elz_1-play">Sonicware ELZ_1 Play</a>, turning it into a groovebox with a 4-track tape looper with nondestructive fx modifiers, a full-featured sampler, 3-layer synth, physical string engine, and polyphonic endless sequencer.
     </p>
 
     <nav class="filter-bar" aria-label="Filter interface views">
