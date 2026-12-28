@@ -1,22 +1,28 @@
 WEBVTT
 
-00:00.000 --> 00:02.800
-Track 1 · Recording 2-bar 80s Linn Kit (kick, gated-reverb snare, 8th hats)
+00:00.000 --> 00:03.058
+Endless Sequencer (Step Rec): inputting all 16 polyphonic 80s LinnDrum steps
 
-00:02.800 --> 00:14.030
-Track 2 · Recording 8-bar 80s Synth Bass (Fm → Cm → Eb → Bb)
+00:03.058 --> 00:05.865
+Endless Sequencer playing 2-bar gated-reverb LinnDrum groove at 171 BPM
 
-00:14.030 --> 00:25.260
-Track 3 · Recording 8-bar Velvet Pad chords with 3D reverb room
+00:05.865 --> 00:08.672
+Track 1: printing live Endless Sequencer drums onto 4-track Tape
 
-00:25.260 --> 00:36.490
-Track 4 · Recording Blinding Lead intro hook with 1/8-note globe delay
+00:08.672 --> 00:19.900
+Track 2: gritty Saw + PWM + Sub 80s synth bass with live LP filter sweep
 
-00:36.490 --> 00:42.100
-4-Track LP:SNGL playback with independent per-track playhead needles
+00:19.900 --> 00:31.128
+Track 3: breathy PWM-chorused Jupiter-8 pad chords through 3D room reverb
 
-00:42.100 --> 00:44.910
-Live non-destructive Tape Filter FX sweep on Tracks 1 and 2
+00:31.128 --> 00:42.356
+Track 4: textured PWM-chorused analog lead riff with 1/8-note stereo delay
 
-00:44.910 --> 00:49.000
-Full 4-track drop and final F4 lead ringout
+00:42.356 --> 00:47.970
+Full 4-track Singles loop with non-destructive Tape Grain and Space Echo
+
+00:47.970 --> 00:50.777
+Live resonant LP Tape FX sweep across drums and bass
+
+00:50.777 --> 00:54.984
+Wide-open 4-track drop and final lead reverb tail

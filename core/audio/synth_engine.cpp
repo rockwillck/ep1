@@ -762,10 +762,13 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         apply_mod(patch.mod_env_target, env_m_block);
         apply_mod(patch.lfo.target, lfo_mod);
 
-        /* Analog drift slow pitch shimmer */
-        vc.drift_phase += 0.37f * ((float)nframes * dsp::INV_SR);
+        /* Analog drift slow pitch shimmer + subtle Prophet/OB-style stereo voice spread */
+        vc.drift_phase += 0.43f * ((float)nframes * dsp::INV_SR);
         if (vc.drift_phase >= 1.0f) vc.drift_phase -= 1.0f;
-        float drift_semi = dsp::fast_sin01(vc.drift_phase) * patch.drift * 0.14f;
+        float drift_semi = dsp::fast_sin01(vc.drift_phase) * patch.drift * 0.16f;
+        if (patch.engine == ENGINE_SYNTH && patch.drift > 0.05f) {
+            pan += ((v & 1) ? 1.0f : -1.0f) * patch.drift * 0.34f;
+        }
 
         vc.filt.set_params_norm(cut_norm, dsp::clampf(res_norm, 0.0f, 0.96f));
         const float pan_c = dsp::clampf(pan, -0.9f, 0.9f);
@@ -780,8 +783,12 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         float layer_lvl[SYNTH_NUM_LAYERS];
         if (patch.engine == ENGINE_SYNTH) {
             for (int l = 0; l < SYNTH_NUM_LAYERS; l++) {
+                /* Independent per-layer VCO drift phases so Layers A/B/C weave organically like analog VCOs! */
+                float lph = vc.drift_phase * (1.0f + (float)l * 0.31f) + (float)l * 0.333f;
+                lph -= (float)((int)lph);
+                float l_drift = dsp::fast_sin01(lph) * patch.drift * 0.16f;
                 float semi = (float)vc.note + (float)(patch.layers[l].octave * 12 + patch.layers[l].semi)
-                           + patch.layers[l].detune * 0.01f + pitch_semi_mod + drift_semi;
+                           + patch.layers[l].detune * 0.01f + pitch_semi_mod + l_drift;
                 float inc = dsp::midi_to_hz(semi) * dsp::INV_SR;
                 if (inc < 0.0001f) inc = 0.0001f;
                 layer_inc[l] = inc;
