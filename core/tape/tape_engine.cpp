@@ -49,6 +49,7 @@ void TapeEngine::init(int16_t* audio_pool, uint32_t pool_capacity_samples) {
     track_mute_mask = 0x00u;
     tape_speed = 1.0f;
     loop_enabled = false;
+    loop_mode = LOOP_OFF;
     loop_in = 0;
     loop_out = (uint32_t)((60.0f / bpm) * 8.0f * (float)SAMPLE_RATE);
     selecting = false;
@@ -58,10 +59,12 @@ void TapeEngine::init(int16_t* audio_pool, uint32_t pool_capacity_samples) {
     fx_place_start = 0;
     last_fx_type = TFX_GRAIN;
     clipboard_has = false;
+    clipboard_is_cut = false;
     for (int i = 0; i < TAPE_MAX_CLIPS; i++) clips[i].active = false;
     for (int i = 0; i < TAPE_MAX_FX_CLIPS; i++) fx_clips[i].active = false;
     for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
-        track_vol[t] = 0.85f;
+        track_vol[t] = 1.0f;
+        track_ph_[t] = 0.0;
         rec_clip_idx_[t] = -1;
         rec_overdub_[t] = false;
         fx_svf_[t].reset();
@@ -114,8 +117,16 @@ bool TapeEngine::redo() {
     return true;
 }
 
+uint32_t TapeEngine::snap_grid_frames() const {
+    if (!snap_enabled || (snap_mode != SNAP_BEAT && snap_mode != SNAP_BAR)) return 0u;
+    float spb = (60.0f / dsp::clampf(bpm, 40.0f, 240.0f)) * (float)SAMPLE_RATE;
+    float grid = (snap_mode == SNAP_BAR) ? (spb * 4.0f) : spb;
+    uint32_t g = (uint32_t)(grid + 0.5f);
+    return (g > 1024u) ? g : 1024u;
+}
+
 uint32_t TapeEngine::snap_frame(uint32_t frame) const {
-    if (snap_mode == SNAP_OFF) return frame;
+    if (!snap_enabled || snap_mode == SNAP_OFF) return frame;
     if (snap_mode == SNAP_CLIP) {
         /* Snap to nearest clip start or end boundary across all active clips */
         uint32_t best = frame;
@@ -325,14 +336,60 @@ void TapeEngine::toggle_play() {
     if (playing || countin_active || recording) {
         stop();
     } else {
+        TapeLoopMode eff_loop = (loop_mode == LOOP_OFF && loop_enabled) ? LOOP_ALL : loop_mode;
+        if (eff_loop >= LOOP_TRK_1 && eff_loop <= LOOP_TRK_4) {
+            uint8_t rt = (uint8_t)(eff_loop - LOOP_TRK_1);
+            uint32_t ls = 0u, le = 0u;
+            if (get_track_bounds(rt, ls, le) && (le - ls) > 1024u) {
+                loop_in = ls; loop_out = le;
+                if (playhead_ < (double)ls || playhead_ >= (double)le) {
+                    playhead_ = (double)ls;
+                }
+            }
+        }
+        for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+            if (eff_loop == LOOP_SINGLES) {
+                uint32_t ts = 0u, te = 0u;
+                if (get_track_bounds((uint8_t)t, ts, te) && (te - ts) > 1024u) {
+                    if (playhead_ >= (double)ts && playhead_ < (double)te) track_ph_[t] = playhead_;
+                    else                                                   track_ph_[t] = (double)ts;
+                } else {
+                    track_ph_[t] = playhead_;
+                }
+            } else {
+                track_ph_[t] = playhead_;
+            }
+        }
         playing = true;
     }
 }
 
 void TapeEngine::stop() {
+    const bool was_singles = (playing && !recording && loop_mode == LOOP_SINGLES);
     stop_record_and_transport();
     countin_active = false;
     countin_rem_beats = 0;
+    if (was_singles) {
+        /* Keep linear playhead parked on the active selected track's current loop frame for instant editing! */
+        uint32_t ts = 0u, te = 0u;
+        bool snapped = false;
+        for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+            if (((track_sel_mask >> t) & 1u) && get_track_bounds((uint8_t)t, ts, te)) {
+                playhead_ = track_ph_[t];
+                snapped = true;
+                break;
+            }
+        }
+        if (!snapped) {
+            for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+                if (get_track_bounds((uint8_t)t, ts, te)) {
+                    playhead_ = track_ph_[t];
+                    break;
+                }
+            }
+        }
+        for (int t = 0; t < NUM_TAPE_TRACKS; t++) track_ph_[t] = playhead_;
+    }
 }
 
 void TapeEngine::start_record(bool with_countin, uint8_t countin_beats) {
@@ -352,11 +409,25 @@ void TapeEngine::start_record(bool with_countin, uint8_t countin_beats) {
     push_undo();
     uint32_t ph = snap_enabled ? snap_frame((uint32_t)playhead_) : (uint32_t)playhead_;
     playhead_ = (double)ph;
+    const bool is_sngl = (loop_mode == LOOP_SINGLES);
 
     for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
         rec_clip_idx_[t] = -1;
         rec_overdub_[t] = false;
-        if (!((track_sel_mask >> t) & 1u)) continue;
+        if (!((track_sel_mask >> t) & 1u)) {
+            if (is_sngl) {
+                uint32_t ts = 0u, te = 0u;
+                if (get_track_bounds((uint8_t)t, ts, te) && (te - ts) > 1024u) {
+                    track_ph_[t] = (ph >= ts && ph < te) ? (double)ph : (double)ts;
+                } else {
+                    track_ph_[t] = (double)ph;
+                }
+            } else {
+                track_ph_[t] = (double)ph;
+            }
+            continue;
+        }
+        track_ph_[t] = (double)ph;
 
         int existing = find_clip_at((uint8_t)t, ph);
         if (existing >= 0) {
@@ -506,13 +577,50 @@ void TapeEngine::start_record_on_track(uint8_t track, bool use_preroll) {
 void TapeEngine::stop_record_and_transport() {
     if (recording) {
         recording = false;
+        const bool snap_grid = snap_enabled && (snap_mode == SNAP_BEAT || snap_mode == SNAP_BAR);
+        const bool snap_clip = snap_enabled && (snap_mode == SNAP_CLIP);
         for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
             int idx = rec_clip_idx_[t];
             if (idx >= 0 && !rec_overdub_[t]) {
-                if (clips[idx].len_frames < 256u) {
-                    clips[idx].active = false;
+                TapeClip& c = clips[idx];
+                if (c.len_frames < 256u) {
+                    c.active = false;
                 } else {
-                    pool_used_ = clips[idx].pool_offset + clips[idx].pool_len;
+                    uint32_t raw_end = c.start_frame + c.len_frames;
+                    if (snap_grid) {
+                        /* Trim late-release overhang cleanly onto the snapped beat/bar boundary!
+                         * (Early release preserves all audio while loop bounds snap out to the beat/bar!) */
+                        uint32_t snapped_end = snap_frame(raw_end);
+                        if (snapped_end > c.start_frame + 512u && snapped_end < raw_end) {
+                            uint32_t new_len = snapped_end - c.start_frame;
+                            c.len_frames = new_len;
+                            if (c.pool_len > new_len) c.pool_len = new_len;
+                        }
+                    } else if (snap_clip) {
+                        /* Snap recording end to nearest OTHER clip's boundary within 0.5 s! */
+                        uint32_t best = raw_end;
+                        uint32_t best_d = 24000u;
+                        for (int oi = 0; oi < TAPE_MAX_CLIPS; oi++) {
+                            if (oi == idx || !clips[oi].active || clips[oi].len_frames == 0u) continue;
+                            uint32_t pts[2] = {clips[oi].start_frame, clips[oi].start_frame + clips[oi].len_frames};
+                            for (int k = 0; k < 2; k++) {
+                                uint32_t d = (pts[k] > raw_end) ? (pts[k] - raw_end) : (raw_end - pts[k]);
+                                if (d < best_d) { best_d = d; best = pts[k]; }
+                            }
+                        }
+                        if (best > c.start_frame + 512u && best != raw_end) {
+                            uint32_t new_len = best - c.start_frame;
+                            if (new_len < c.len_frames) {
+                                c.len_frames = new_len;
+                                if (c.pool_len > new_len) c.pool_len = new_len;
+                            } else if (pool_ && c.pool_offset + new_len < pool_cap_) {
+                                for (uint32_t p = c.pool_len; p < new_len; p++) pool_[c.pool_offset + p] = 0;
+                                c.pool_len   = new_len;
+                                c.len_frames = new_len;
+                            }
+                        }
+                    }
+                    pool_used_ = c.pool_offset + c.pool_len;
                 }
             }
             rec_clip_idx_[t] = -1;
@@ -531,6 +639,7 @@ void TapeEngine::scrub(int32_t delta_frames) {
     if (np < 0.0) np = 0.0;
     if (np > max_f) np = max_f;
     playhead_ = np;
+    for (int t = 0; t < NUM_TAPE_TRACKS; t++) track_ph_[t] = np;
     reel_angle_ += (float)delta_frames * 0.00018f;
     if (selecting) {
         sel_end = (uint32_t)playhead_;
@@ -559,6 +668,7 @@ void TapeEngine::snap_all_to_zero() {
         }
     }
     playhead_ = 0.0;
+    for (int t = 0; t < NUM_TAPE_TRACKS; t++) track_ph_[t] = 0.0;
     reel_angle_ = 0.0f;
 }
 
@@ -601,8 +711,24 @@ bool TapeEngine::select_hovered_clip() {
 bool TapeEngine::select_and_copy_hovered_clip() {
     const TapeClip* c = active_clip();
     if (!c || !c->active || c->len_frames < 256u) return false;
-    clipboard_clip = *c;
-    clipboard_has  = true;
+    clipboard_clip   = *c;
+    clipboard_has    = true;
+    clipboard_is_cut = false;
+    set_playhead_frame(c->start_frame); /* Align lifted bar cleanly directly above the source clip! */
+    clear_selection();
+    return true;
+}
+
+bool TapeEngine::cut_hovered_clip() {
+    int idx = active_clip_index();
+    if (idx < 0 || !clips[idx].active || clips[idx].len_frames < 256u) return false;
+    push_undo();
+    clipboard_clip   = clips[idx];
+    clipboard_has    = true;
+    clipboard_is_cut = true;
+    uint32_t st = clips[idx].start_frame;
+    clips[idx].active = false;
+    set_playhead_frame(st); /* Lifted bar rises straight up from where the clip was cut! */
     clear_selection();
     return true;
 }
@@ -640,7 +766,99 @@ bool TapeEngine::copy_selection() {
             clipboard_clip.pool_offset = c.pool_offset + src_off;
             clipboard_clip.pool_len    = src_len;
             clipboard_clip.len_frames  = new_len;
-            clipboard_has = true;
+            clipboard_has    = true;
+            clipboard_is_cut = false;
+            set_playhead_frame(o0); /* Align lifted copy bar directly over source start! */
+            clear_selection();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TapeEngine::cut_selection() {
+    if (!has_selection) return false;
+    uint32_t s0 = (sel_start <= sel_end) ? sel_start : sel_end;
+    uint32_t s1 = (sel_start <= sel_end) ? sel_end : sel_start;
+    if (s1 <= s0 + 256u) return false;
+
+    /* Find overlapping clip on primary selected track, lift its exact sub-range, and carve it cleanly out! */
+    for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+        if (!((track_sel_mask >> t) & 1u)) continue;
+        for (int i = 0; i < TAPE_MAX_CLIPS; i++) {
+            TapeClip& c = clips[i];
+            if (!c.active || c.track != t) continue;
+            uint32_t c0 = c.start_frame;
+            uint32_t c1 = c.start_frame + c.len_frames;
+            if (c1 <= s0 || c0 >= s1) continue;
+            uint32_t o0 = (s0 > c0) ? s0 : c0;
+            uint32_t o1 = (s1 < c1) ? s1 : c1;
+            if (o1 <= o0 + 256u) continue;
+
+            push_undo();
+
+            /* Populate lifted clipboard with exact carved sub-span */
+            clipboard_clip = c;
+            uint32_t new_len = o1 - o0;
+            uint32_t src_off = 0u;
+            uint32_t src_len = c.pool_len;
+            if (o0 != c0 || o1 != c1) {
+                uint32_t rel0 = o0 - c0;
+                src_off = (uint32_t)((float)rel0 * c.speed);
+                src_len = (uint32_t)((float)new_len * c.speed);
+                if (src_off >= c.pool_len) src_off = 0u;
+                if (src_off + src_len > c.pool_len) src_len = c.pool_len - src_off;
+            }
+            clipboard_clip.pool_offset = c.pool_offset + src_off;
+            clipboard_clip.pool_len    = src_len;
+            clipboard_clip.len_frames  = new_len;
+            clipboard_has    = true;
+            clipboard_is_cut = true;
+
+            /* Carve [o0..o1] out of original clip cleanly (preserving left/right remainders!) */
+            bool has_left  = (o0 > c0 + 256u);
+            bool has_right = (c1 > o1 + 256u);
+            if (!has_left && !has_right) {
+                c.active = false;
+            } else if (has_left && !has_right) {
+                uint32_t l_len = o0 - c0;
+                uint32_t l_src = (uint32_t)((float)l_len * c.speed);
+                if (l_src > c.pool_len) l_src = c.pool_len;
+                c.len_frames = l_len;
+                c.pool_len   = l_src;
+            } else if (!has_left && has_right) {
+                uint32_t trim_len = o1 - c0;
+                uint32_t trim_src = (uint32_t)((float)trim_len * c.speed);
+                if (trim_src >= c.pool_len) {
+                    c.active = false;
+                } else {
+                    c.start_frame  = o1;
+                    c.len_frames   = c1 - o1;
+                    c.pool_offset += trim_src;
+                    c.pool_len    -= trim_src;
+                }
+            } else {
+                /* Middle cut: keep left piece in-place and place right remainder in a free clip slot */
+                TapeClip right = c;
+                uint32_t r_off_tl = o1 - c0;
+                uint32_t r_src = (uint32_t)((float)r_off_tl * c.speed);
+                if (r_src < c.pool_len) {
+                    right.start_frame  = o1;
+                    right.len_frames   = c1 - o1;
+                    right.pool_offset  = c.pool_offset + r_src;
+                    right.pool_len     = c.pool_len - r_src;
+                    for (int s = 0; s < TAPE_MAX_CLIPS; s++) {
+                        if (!clips[s].active) { clips[s] = right; break; }
+                    }
+                }
+                uint32_t l_len = o0 - c0;
+                uint32_t l_src = (uint32_t)((float)l_len * c.speed);
+                if (l_src > c.pool_len) l_src = c.pool_len;
+                c.len_frames = l_len;
+                c.pool_len   = l_src;
+            }
+
+            set_playhead_frame(o0); /* Lifted cut bar sits cleanly above the gap it left! */
             clear_selection();
             return true;
         }
@@ -761,6 +979,31 @@ void TapeEngine::clear_all_tracks() {
     pool_used_ = 0;
 }
 
+bool TapeEngine::get_track_bounds(uint8_t track, uint32_t& out_start, uint32_t& out_end) const {
+    if (track >= NUM_TAPE_TRACKS) { out_start = 0u; out_end = 0u; return false; }
+    uint32_t mn = 0xFFFFFFFFu;
+    uint32_t mx = 0u;
+    for (int i = 0; i < TAPE_MAX_CLIPS; i++) {
+        if (!clips[i].active || clips[i].track != track || clips[i].len_frames == 0u) continue;
+        if (clips[i].start_frame < mn) mn = clips[i].start_frame;
+        uint32_t e = clips[i].start_frame + clips[i].len_frames;
+        if (e > mx) mx = e;
+    }
+    if (mn == 0xFFFFFFFFu || mx <= mn) { out_start = 0u; out_end = 0u; return false; }
+    uint32_t grid = snap_grid_frames();
+    if (grid > 0u) {
+        uint32_t s0 = snap_frame(mn);
+        uint32_t s1 = snap_frame(mx);
+        if (s1 <= s0) s1 = s0 + grid;
+        out_start = s0;
+        out_end   = s1;
+    } else {
+        out_start = mn;
+        out_end   = mx;
+    }
+    return true;
+}
+
 uint32_t TapeEngine::recorded_end_frame() const {
     uint32_t max_end = 0u;
     for (int i = 0; i < TAPE_MAX_CLIPS; i++) {
@@ -772,15 +1015,49 @@ uint32_t TapeEngine::recorded_end_frame() const {
         float spb = (60.0f / dsp::clampf(bpm, 40.0f, 240.0f)) * (float)SAMPLE_RATE;
         return (uint32_t)(spb * 8.0f);
     }
+    uint32_t grid = snap_grid_frames();
+    if (grid > 0u) {
+        uint32_t s1 = snap_frame(max_end);
+        if (s1 < grid) s1 = grid;
+        return s1;
+    }
     return max_end;
 }
 
-void TapeEngine::toggle_loop_region() {
-    loop_enabled = !loop_enabled;
-    if (loop_enabled) {
+void TapeEngine::set_loop_mode(TapeLoopMode m) {
+    if (m >= LOOP_COUNT) m = LOOP_OFF;
+    loop_mode    = m;
+    loop_enabled = (m != LOOP_OFF);
+    if (m == LOOP_ALL) {
         loop_in  = 0u;
         loop_out = recorded_end_frame();
+    } else if (m >= LOOP_TRK_1 && m <= LOOP_TRK_4) {
+        uint32_t ls = 0u, le = 0u;
+        if (get_track_bounds((uint8_t)(m - LOOP_TRK_1), ls, le)) {
+            loop_in  = ls;
+            loop_out = le;
+        }
+    } else if (m == LOOP_SINGLES) {
+        for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+            uint32_t ts = 0u, te = 0u;
+            if (get_track_bounds((uint8_t)t, ts, te) && (te - ts) > 1024u) {
+                if (playhead_ >= (double)ts && playhead_ < (double)te) track_ph_[t] = playhead_;
+                else                                                   track_ph_[t] = (double)ts;
+            } else {
+                track_ph_[t] = playhead_;
+            }
+        }
     }
+}
+
+void TapeEngine::step_loop_mode(int dir) {
+    int cur = (int)((loop_mode == LOOP_OFF && loop_enabled) ? LOOP_ALL : loop_mode);
+    int nxt = dsp::clampi(cur + (dir > 0 ? 1 : -1), 0, (int)LOOP_COUNT - 1);
+    set_loop_mode((TapeLoopMode)nxt);
+}
+
+void TapeEngine::toggle_loop_region() {
+    set_loop_mode((loop_mode == LOOP_OFF && !loop_enabled) ? LOOP_ALL : LOOP_OFF);
 }
 
 float TapeEngine::pool_usage01() const {
@@ -788,10 +1065,8 @@ float TapeEngine::pool_usage01() const {
     return dsp::clampf((float)pool_used_ / (float)pool_cap_, 0.0f, 1.0f);
 }
 
-float TapeEngine::peak_at(const TapeClip& c, uint32_t timeline_frame, uint32_t window_frames) const {
-    if (!pool_ || !c.active || c.pool_len == 0) return 0.0f;
-    if (timeline_frame < c.start_frame || timeline_frame >= c.start_frame + c.len_frames) return 0.0f;
-    uint32_t rel = timeline_frame - c.start_frame;
+float TapeEngine::peak_at_rel(const TapeClip& c, uint32_t rel, uint32_t window_frames) const {
+    if (!pool_ || !c.active || c.pool_len == 0 || rel >= c.len_frames) return 0.0f;
     uint32_t src = (uint32_t)((float)rel * c.speed);
     if (c.reverse) src = (src < c.pool_len) ? (c.pool_len - 1u - src) : 0u;
     uint32_t p0 = c.pool_offset + src;
@@ -810,6 +1085,11 @@ float TapeEngine::peak_at(const TapeClip& c, uint32_t timeline_frame, uint32_t w
     return (float)mx * (1.0f / 32768.0f);
 }
 
+float TapeEngine::peak_at(const TapeClip& c, uint32_t timeline_frame, uint32_t window_frames) const {
+    if (timeline_frame < c.start_frame || timeline_frame >= c.start_frame + c.len_frames) return 0.0f;
+    return peak_at_rel(c, timeline_frame - c.start_frame, window_frames);
+}
+
 void TapeEngine::process(const float* in_l, const float* in_r,
                          float* out_l, float* out_r,
                          uint32_t nframes,
@@ -821,19 +1101,61 @@ void TapeEngine::process(const float* in_l, const float* in_r,
     int block_clips[16];
     int n_block_clips = 0;
     int trk_fx_idx[NUM_TAPE_TRACKS] = {-1, -1, -1, -1};
+    const TapeLoopMode eff_loop = (loop_mode == LOOP_OFF && loop_enabled) ? LOOP_ALL : loop_mode;
+    const bool is_singles = (eff_loop == LOOP_SINGLES);
     uint32_t ph0 = (uint32_t)playhead_;
+
+    uint32_t t_start[NUM_TAPE_TRACKS] = {0u, 0u, 0u, 0u};
+    uint32_t t_end[NUM_TAPE_TRACKS]   = {0u, 0u, 0u, 0u};
+    bool     t_has[NUM_TAPE_TRACKS]   = {false, false, false, false};
+    uint32_t trk_ph0[NUM_TAPE_TRACKS] = {ph0, ph0, ph0, ph0};
+    uint32_t ref_ls = 0u, ref_le = 0u;
+    bool     ref_has = false;
+
+    if (playing) {
+        if (is_singles) {
+            for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+                t_has[t] = get_track_bounds((uint8_t)t, t_start[t], t_end[t]) && ((t_end[t] - t_start[t]) > 1024u);
+                if (recording && rec_clip_idx_[t] >= 0) {
+                    track_ph_[t] = playhead_;
+                } else if (t_has[t]) {
+                    if (track_ph_[t] < (double)t_start[t] || track_ph_[t] >= (double)t_end[t]) {
+                        track_ph_[t] = (double)t_start[t];
+                    }
+                }
+                trk_ph0[t] = (uint32_t)track_ph_[t];
+            }
+        } else if (eff_loop >= LOOP_TRK_1 && eff_loop <= LOOP_TRK_4) {
+            ref_has = get_track_bounds((uint8_t)(eff_loop - LOOP_TRK_1), ref_ls, ref_le) && ((ref_le - ref_ls) > 1024u);
+        }
+    }
 
     if (playing && pool_) {
         for (int ci = 0; ci < TAPE_MAX_CLIPS && n_block_clips < 16; ci++) {
             const TapeClip& c = clips[ci];
             if (!c.active || c.pool_len < 4u) continue;
             if ((track_mute_mask >> c.track) & 1u) continue;
-            if (ph0 + 256u < c.start_frame || ph0 > c.start_frame + c.len_frames + 256u) continue;
             if (recording && rec_clip_idx_[c.track] == ci && !rec_overdub_[c.track]) continue;
+
+            uint32_t cph = trk_ph0[c.track];
+            bool near_cur = (cph + 384u >= c.start_frame && cph <= c.start_frame + c.len_frames + 384u);
+            /* Also include loop-start / loop-end clip when a track wraps mid-block! */
+            bool near_wrap = false;
+            if (is_singles && t_has[c.track] && !(recording && rec_clip_idx_[c.track] >= 0)) {
+                if (cph + 384u >= t_end[c.track] && c.start_frame <= t_start[c.track] + 384u) near_wrap = true;
+                if (cph <= t_start[c.track] + 384u && c.start_frame + c.len_frames + 384u >= t_end[c.track]) near_wrap = true;
+            } else if (eff_loop == LOOP_ALL && !recording) {
+                uint32_t ae = recorded_end_frame();
+                if (cph + 384u >= ae && c.start_frame <= 384u) near_wrap = true;
+            } else if (ref_has && !recording) {
+                if (cph + 384u >= ref_le && c.start_frame <= ref_ls + 384u && c.start_frame + c.len_frames >= ref_ls) near_wrap = true;
+                if (cph <= ref_ls + 384u && c.start_frame + c.len_frames + 384u >= ref_le && c.start_frame <= ref_le) near_wrap = true;
+            }
+            if (!near_cur && !near_wrap) continue;
             block_clips[n_block_clips++] = ci;
         }
         for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
-            trk_fx_idx[t] = find_fx_at((uint8_t)t, ph0);
+            trk_fx_idx[t] = find_fx_at((uint8_t)t, trk_ph0[t]);
             if (trk_fx_idx[t] >= 0) {
                 const TapeFxClip& fx = fx_clips[trk_fx_idx[t]];
                 if (fx.type == TFX_FILTER) {
@@ -896,9 +1218,12 @@ void TapeEngine::process(const float* in_l, const float* in_r,
 
             for (int bi = 0; bi < n_block_clips; bi++) {
                 const TapeClip& c = clips[block_clips[bi]];
-                if (ph < c.start_frame || ph >= c.start_frame + c.len_frames) continue;
+                double c_playhead = (is_singles && !(recording && rec_clip_idx_[c.track] >= 0))
+                                  ? track_ph_[c.track] : playhead_;
+                uint32_t cph = (uint32_t)c_playhead;
+                if (cph < c.start_frame || cph >= c.start_frame + c.len_frames) continue;
 
-                float rel = (float)(playhead_ - (double)c.start_frame);
+                float rel = (float)(c_playhead - (double)c.start_frame);
                 const float plen_f = (float)(c.pool_len - 1u);
 
                 auto read_pool_sample = [&](float pos_f, bool wrap) -> float {
@@ -932,7 +1257,7 @@ void TapeEngine::process(const float* in_l, const float* in_r,
                     bool  fx_rev  = (fx.p[2] > 0.5f) ? !c.reverse : c.reverse;
                     float fx_anchor_rel = (fx.start_frame > c.start_frame)
                                         ? (float)(fx.start_frame - c.start_frame) : 0.0f;
-                    float fx_elapsed = (float)(playhead_ - (double)(fx.start_frame > c.start_frame ? fx.start_frame : c.start_frame));
+                    float fx_elapsed = (float)(c_playhead - (double)(fx.start_frame > c.start_frame ? fx.start_frame : c.start_frame));
                     if (fx_elapsed < 0.0f) fx_elapsed = 0.0f;
                     float wow_off = fx_lfo_val * fx.p[1] * 220.0f; /* lush tape wow/flutter! */
                     float anchor_src = fx_anchor_rel * c.speed;
@@ -965,9 +1290,10 @@ void TapeEngine::process(const float* in_l, const float* in_r,
                 }
                 if (env < 0.0f) env = 0.0f;
 
+                /* Unity center pan law (1.0f at center) -> exact 1:1 playback volume parity with live playing! */
                 float g = c.gain * track_vol[c.track] * env;
-                float pl = 0.707f * (1.0f - c.pan * 0.5f);
-                float pr = 0.707f * (1.0f + c.pan * 0.5f);
+                float pl = (c.pan > 0.0f) ? (1.0f - c.pan) : 1.0f;
+                float pr = (c.pan < 0.0f) ? (1.0f + c.pan) : 1.0f;
                 trk_l[c.track] += smp * g * pl;
                 trk_r[c.track] += smp * g * pr;
             }
@@ -1094,16 +1420,58 @@ void TapeEngine::process(const float* in_l, const float* in_r,
             if (reel_angle_ > dsp::TWO_PI) reel_angle_ -= dsp::TWO_PI;
             if (reel_angle_ < 0.0f) reel_angle_ += dsp::TWO_PI;
 
-            if (loop_enabled && !recording) {
-                /* Always loop cleanly from 0.0 to the last recorded audio across all 4 tracks! */
-                loop_in = 0u;
-                uint32_t end_f = recorded_end_frame();
-                loop_out = end_f;
-                if (end_f > 1024u) {
-                    if (playhead_ >= (double)end_f) playhead_ = 0.0;
-                    if (playhead_ < 0.0)            playhead_ = (double)end_f - 1.0;
+            if (is_singles) {
+                /* Each non-recording track loops independently on its own [t_start..t_end] span! */
+                for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+                    if (recording && rec_clip_idx_[t] >= 0) {
+                        track_ph_[t] = playhead_;
+                    } else if (t_has[t]) {
+                        double tlen = (double)(t_end[t] - t_start[t]);
+                        track_ph_[t] += step;
+                        while (track_ph_[t] >= (double)t_end[t])   track_ph_[t] -= tlen;
+                        while (track_ph_[t] <  (double)t_start[t]) track_ph_[t] += tlen;
+                    } else {
+                        track_ph_[t] = playhead_;
+                    }
                 }
+                /* Keep global playhead cleanly bounded over [0 .. recorded_end_frame()] without disturbing track_ph_[] */
+                if (!recording) {
+                    uint32_t end_f = recorded_end_frame();
+                    if (end_f > 1024u) {
+                        if (playhead_ >= (double)end_f) playhead_ -= (double)end_f;
+                        if (playhead_ < 0.0)            playhead_ += (double)end_f;
+                        if (playhead_ < 0.0 || playhead_ >= (double)end_f) playhead_ = 0.0;
+                    }
+                }
+            } else if (!recording) {
+                if (eff_loop == LOOP_ALL) {
+                    /* Loop cleanly from 0.0 to the last recorded audio across all 4 tracks! */
+                    loop_in = 0u;
+                    uint32_t end_f = recorded_end_frame();
+                    loop_out = end_f;
+                    if (end_f > 1024u) {
+                        if (playhead_ >= (double)end_f) playhead_ -= (double)end_f;
+                        if (playhead_ < 0.0)            playhead_ += (double)end_f;
+                        if (playhead_ < 0.0 || playhead_ >= (double)end_f) playhead_ = 0.0;
+                    }
+                } else if (ref_has) {
+                    /* Loop all 4 tracks together on Track 1/2/3/4's exact [start..end] interval! */
+                    loop_in  = ref_ls;
+                    loop_out = ref_le;
+                    double rlen = (double)(ref_le - ref_ls);
+                    if (playhead_ >= (double)ref_le) {
+                        playhead_ -= rlen;
+                        if (playhead_ < (double)ref_ls || playhead_ >= (double)ref_le) playhead_ = (double)ref_ls;
+                    } else if (playhead_ < (double)ref_ls && step < 0.0) {
+                        playhead_ += rlen;
+                        if (playhead_ < (double)ref_ls || playhead_ >= (double)ref_le) playhead_ = (double)ref_le - 1.0;
+                    }
+                }
+                for (int t = 0; t < NUM_TAPE_TRACKS; t++) track_ph_[t] = playhead_;
+            } else {
+                for (int t = 0; t < NUM_TAPE_TRACKS; t++) track_ph_[t] = playhead_;
             }
+
             if (playhead_ < 0.0) playhead_ = 0.0;
             if (playhead_ >= (double)(TAPE_MAX_SECONDS * SAMPLE_RATE)) {
                 playhead_ = 0.0;

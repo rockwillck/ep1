@@ -20,6 +20,22 @@ enum TapeSnapMode : uint8_t {
     SNAP_COUNT
 };
 
+/* Tape Loop Modes selected via Knob D (LOOP) on empty tape:
+ *   OFF     : linear playback (no loop)
+ *   ALL     : 0.0 .. last recorded audio across all 4 tracks
+ *   SINGLES : each track loops independently on its own [start..end] span (polyrhythmic!)
+ *   TRK 1-4 : all 4 tracks loop together on track 1/2/3/4's [start..end] span */
+enum TapeLoopMode : uint8_t {
+    LOOP_OFF = 0,
+    LOOP_ALL,
+    LOOP_SINGLES,
+    LOOP_TRK_1,
+    LOOP_TRK_2,
+    LOOP_TRK_3,
+    LOOP_TRK_4,
+    LOOP_COUNT
+};
+
 /* Non-destructive Per-Track / Per-Region Tape Effects (placed via Hamburger Menu!) */
 enum TapeFxType : uint8_t {
     TFX_SPEED = 0,   /* Varispeed / Half-time / Reverse / Wow */
@@ -78,14 +94,16 @@ public:
     void snap_track_to_zero(uint8_t track);
     void snap_all_to_zero();
 
-    /* Range Selection & Quick Copy/Paste (Hold FN+Scroll -> X Copy, Y Paste; Double-Tap FN -> Copy / Append Paste) */
+    /* Range Selection & Lift/Drop Cut/Copy/Paste */
     void begin_selection();
     void update_selection();
     void end_selection();
     void clear_selection();
     bool select_hovered_clip();
     bool select_and_copy_hovered_clip();
+    bool cut_hovered_clip();
     bool copy_selection();
+    bool cut_selection();
     bool paste_clipboard();
     bool paste_clipboard_at(uint32_t target_frame, bool apply_snap);
 
@@ -98,6 +116,9 @@ public:
     void clear_all_tracks();         /* Hold CLR + ALL */
     void cycle_snap_mode();          /* Y when no selection/paste */
     void toggle_loop_region();
+    void set_loop_mode(TapeLoopMode m);
+    void step_loop_mode(int dir);
+    bool get_track_bounds(uint8_t track, uint32_t& out_start, uint32_t& out_end) const;
     uint32_t recorded_end_frame() const; /* End of last recorded clip across all 4 tracks */
 
     /* Non-Destructive FX Lane Controls (Hamburger Menu + UP/DOWN + A/B/C/D) */
@@ -128,19 +149,31 @@ public:
     /* UI Helpers */
     float    playhead_seconds() const { return (float)playhead_ * dsp::INV_SR; }
     uint32_t playhead_frame()   const { return (uint32_t)playhead_; }
+    uint32_t track_playhead_frame(uint8_t t) const {
+        if (t < NUM_TAPE_TRACKS && playing && loop_mode == LOOP_SINGLES && !(recording && rec_clip_idx_[t] >= 0)) {
+            return (uint32_t)track_ph_[t];
+        }
+        return (uint32_t)playhead_;
+    }
     float    reel_angle_rad()   const { return reel_angle_; }
     float    peak_at(const TapeClip& clip, uint32_t timeline_frame, uint32_t window_frames) const;
+    float    peak_at_rel(const TapeClip& clip, uint32_t rel_frame, uint32_t window_frames) const;
     float    pool_usage01() const;
     int16_t*       pool_data()       { return pool_; }
     const int16_t* pool_data() const { return pool_; }
     uint32_t       pool_used() const { return pool_used_; }
     uint32_t       pool_cap()  const { return pool_cap_; }
     void           set_pool_used(uint32_t u) { pool_used_ = (u <= pool_cap_) ? u : pool_cap_; }
-    void           reset_playhead() { playhead_ = 0.0; reel_angle_ = 0.0f; }
+    void           reset_playhead() {
+        playhead_ = 0.0;
+        reel_angle_ = 0.0f;
+        for (int t = 0; t < NUM_TAPE_TRACKS; t++) track_ph_[t] = 0.0;
+    }
     void           set_playhead_frame(uint32_t frame) {
         uint32_t max_f = (uint32_t)(TAPE_MAX_SECONDS * SAMPLE_RATE - 1);
         if (frame > max_f) frame = max_f;
         playhead_ = (double)frame;
+        for (int t = 0; t < NUM_TAPE_TRACKS; t++) track_ph_[t] = playhead_;
     }
 
     /* Public State */
@@ -153,10 +186,11 @@ public:
     TapeSnapMode snap_mode         = SNAP_BEAT;
     uint8_t      track_sel_mask    = 0x01u;
     uint8_t      track_mute_mask   = 0x00u;
-    float        track_vol[NUM_TAPE_TRACKS] = {0.85f, 0.85f, 0.85f, 0.85f};
+    float        track_vol[NUM_TAPE_TRACKS] = {1.0f, 1.0f, 1.0f, 1.0f};
     float        tape_speed        = 1.0f;
 
     bool         loop_enabled      = false;
+    TapeLoopMode loop_mode         = LOOP_OFF;
     uint32_t     loop_in           = 0;
     uint32_t     loop_out          = 48000u * 4u;
 
@@ -174,6 +208,7 @@ public:
     TapeClip     clips[TAPE_MAX_CLIPS];
     TapeFxClip   fx_clips[TAPE_MAX_FX_CLIPS];
     bool         clipboard_has     = false;
+    bool         clipboard_is_cut  = false;
     TapeClip     clipboard_clip;
     uint8_t      selected_clip_param = 0;
 
@@ -184,6 +219,7 @@ private:
     };
 
     void     push_undo();
+    uint32_t snap_grid_frames() const;
     uint32_t snap_frame(uint32_t frame) const;
 
     int16_t* pool_       = nullptr;
@@ -191,6 +227,7 @@ private:
     uint32_t pool_used_  = 0;
 
     double   playhead_        = 0.0;
+    double   track_ph_[NUM_TAPE_TRACKS] = {0.0, 0.0, 0.0, 0.0};
     float    reel_angle_      = 0.0f;
     double   countin_samples_ = 0.0;
     double   metro_phase_     = 0.0;

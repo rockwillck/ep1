@@ -133,6 +133,214 @@ void SampleBuffer::generate_demo_drum_loop() {
         data[i] = (int16_t)(c * 32760.0f);
     }
     length = total;
+    builtin_kit_id = 0u;
+    rebuild_peaks();
+}
+
+/* Iconic 1980s LinnDrum / TR-707 Synthwave Kit (Blinding Lights style) with baked-in Gated-Reverb Snare!
+ * 16 crisp 0.25s slices (C3..D#4, and GM C2..B2):
+ *   0(C3):Linn Kick, 1(C#3):Rimshot, 2(D3):Gated Snare, 3(D#3):80s Clap, 4(E3):Dry Snare,
+ *   5(F3):Low Tom, 6(F#3):Closed Hat, 7(G3):Mid Tom, 8(G#3):Accent Hat, 9(A3):High Tom,
+ *   10(A#3):Open Hat, 11(B3):Cowbell, 12(C4):Crash, 13(C#4):Sub Kick, 14(D4):Rev Snare, 15(D#4):F-Min Stab */
+void SampleBuffer::generate_80s_linn_kit() {
+    if (!data || capacity < 48000u * 4u) return;
+    const uint32_t total = 48000u * 4u;
+    const uint32_t slice_len = total / 16u; /* 12,000 samples = 0.250s per slice */
+    dsp::Rng r;
+
+    for (uint32_t sl = 0; sl < 16u; sl++) {
+        float ph0 = 0.0f, ph1 = 0.0f, ph2 = 0.0f, ph3 = 0.0f, ph4 = 0.0f, ph5 = 0.0f;
+        float prev_n = 0.0f;
+        float lp_n   = 0.0f;
+        float lp2_n  = 0.0f;
+
+        for (uint32_t t = 0; t < slice_len; t++) {
+            const float tf = (float)t * dsp::INV_SR;
+            const float wn = r.next_bipolar();
+            const float hp_n = wn - prev_n;
+            prev_n = wn;
+            lp_n  += 0.36f * (hp_n - lp_n);   /* Bright airy snare/plate band */
+            lp2_n += 0.18f * (wn   - lp2_n);  /* Warm woody low-mid noise */
+
+            float out = 0.0f;
+
+            switch (sl) {
+                case 0: {
+                    /* C3: Punchy LinnDrum mid-thump kick (tight for 171 BPM!) */
+                    float hz = 52.0f + 135.0f * expf(-tf * 46.0f);
+                    ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += 175.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    float body  = dsp::fast_sin01(ph0) * expf(-tf * 14.5f);
+                    float punch = dsp::fast_sin01(ph1) * expf(-tf * 65.0f) * 0.38f;
+                    float click = (hp_n * 0.5f + wn * 0.5f) * expf(-tf * 240.0f) * 0.45f;
+                    out = dsp::fast_tanh((body + punch + click) * 1.95f) * 0.94f;
+                    break;
+                }
+                case 1: {
+                    /* C#3: Crisp 80s LinnDrum sidestick / rimshot */
+                    ph0 += 435.0f  * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += 1720.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    float wood = (dsp::fast_sin01(ph0) * 0.55f + dsp::fast_sin01(ph1) * 0.45f) * expf(-tf * 72.0f);
+                    float tick = lp_n * expf(-tf * 180.0f) * 0.60f;
+                    out = dsp::fast_tanh((wood + tick) * 1.6f) * 0.88f;
+                    break;
+                }
+                case 2: {
+                    /* D3: Iconic Blinding Lights 80s GATED-REVERB SNARE! */
+                    float hz = 172.0f + 78.0f * expf(-tf * 65.0f);
+                    ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += 348.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    ph2 += 910.0f * dsp::INV_SR; if (ph2 >= 1.0f) ph2 -= 1.0f;
+                    ph3 += 1460.0f * dsp::INV_SR; if (ph3 >= 1.0f) ph3 -= 1.0f;
+
+                    float body  = (dsp::fast_sin01(ph0) * 0.72f + dsp::fast_sin01(ph1) * 0.28f) * expf(-tf * 26.0f);
+                    float crack = (wn * 0.6f + hp_n * 0.4f) * expf(-tf * 110.0f) * 0.85f;
+                    float wires = lp_n * expf(-tf * 19.0f) * 0.60f;
+
+                    /* Nonlinear 80s AMS/Plate Gated Reverb: dense bright burst held 12..155 ms, SLAMMED SHUT 155..186 ms! */
+                    float gate = 0.0f;
+                    if (tf < 0.012f) {
+                        gate = tf * (1.0f / 0.012f);
+                    } else if (tf < 0.155f) {
+                        gate = 1.0f - (tf - 0.012f) * 1.15f;
+                    } else if (tf < 0.186f) {
+                        float u = (tf - 0.155f) * (1.0f / 0.031f);
+                        float inv = 1.0f - u;
+                        gate = 0.835f * inv * inv * inv;
+                    }
+                    float er = 0.0f;
+                    static const float ER_MS[5] = {0.006f, 0.013f, 0.021f, 0.031f, 0.043f};
+                    for (int e = 0; e < 5; e++) {
+                        float dt = tf - ER_MS[e];
+                        if (dt >= 0.0f && dt < 0.010f) er += expf(-dt * 260.0f) * 0.22f;
+                    }
+                    float plate_tex = lp_n * 0.78f + lp2_n * 0.34f +
+                                      (dsp::fast_sin01(ph2) * 0.08f + dsp::fast_sin01(ph3) * 0.06f) * wn;
+                    float gated_rev = plate_tex * (0.64f + er) * gate;
+
+                    out = dsp::fast_tanh((body * 0.85f + crack + wires * 0.55f + gated_rev * 0.92f) * 1.38f) * 0.95f;
+                    break;
+                }
+                case 3: {
+                    /* D#3: Classic 80s staggered 4-flam Linn/TR handclap + tight gated splash */
+                    float env = 0.0f;
+                    static const float FLAM[4] = {0.0f, 0.010f, 0.020f, 0.031f};
+                    for (int f = 0; f < 4; f++) {
+                        float dt = tf - FLAM[f];
+                        if (dt >= 0.0f) {
+                            env += expf(-dt * (f < 3 ? 165.0f : 22.0f)) * (f < 3 ? 0.65f : 0.95f);
+                        }
+                    }
+                    float gate = (tf < 0.145f) ? 1.0f : ((tf < 0.175f) ? (1.0f - (tf - 0.145f) * 33.3f) : 0.0f);
+                    if (gate < 0.0f) gate = 0.0f;
+                    out = dsp::fast_tanh((lp_n * 0.85f + lp2_n * 0.25f) * env * gate * 1.45f) * 0.88f;
+                    break;
+                }
+                case 4: {
+                    /* E3: Tight dry LinnDrum snare (ghost notes / crisp fills) */
+                    float hz = 185.0f + 70.0f * expf(-tf * 75.0f);
+                    ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    float body = dsp::fast_sin01(ph0) * expf(-tf * 30.0f);
+                    float wire = lp_n * expf(-tf * 26.0f);
+                    out = dsp::fast_tanh((body * 0.70f + wire * 0.80f) * 1.45f) * 0.90f;
+                    break;
+                }
+                case 5:
+                case 7:
+                case 9: {
+                    /* F3 / G3 / A3: 80s Simmons/Linn Gated Low, Mid, High Toms */
+                    float f_end = (sl == 5) ? 68.0f : ((sl == 7) ? 98.0f : 142.0f);
+                    float f_add = (sl == 5) ? 72.0f : ((sl == 7) ? 96.0f : 128.0f);
+                    float hz = f_end + f_add * expf(-tf * 32.0f);
+                    ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    float body = dsp::fast_sin01(ph0) * expf(-tf * 10.5f);
+                    float slap = lp_n * expf(-tf * 140.0f) * 0.45f;
+                    float gate = (tf < 0.175f) ? 1.0f : ((tf < 0.215f) ? (1.0f - (tf - 0.175f) * 25.0f) : 0.0f);
+                    if (gate < 0.0f) gate = 0.0f;
+                    float room = lp2_n * 0.28f * gate * (tf > 0.008f ? 1.0f : tf * 125.0f);
+                    out = dsp::fast_tanh((body * 0.90f + slap + room) * 1.45f) * 0.90f;
+                    break;
+                }
+                case 6:
+                case 8:
+                case 10: {
+                    /* F#3 (Closed), G#3 (Accent), A#3 (Open): Crisp 6-osc Metallic LinnDrum Hi-Hats! */
+                    static const float HAT_HZ[6] = {3140.0f, 4390.0f, 5210.0f, 6480.0f, 7830.0f, 9620.0f};
+                    ph0 += HAT_HZ[0] * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += HAT_HZ[1] * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    ph2 += HAT_HZ[2] * dsp::INV_SR; if (ph2 >= 1.0f) ph2 -= 1.0f;
+                    ph3 += HAT_HZ[3] * dsp::INV_SR; if (ph3 >= 1.0f) ph3 -= 1.0f;
+                    ph4 += HAT_HZ[4] * dsp::INV_SR; if (ph4 >= 1.0f) ph4 -= 1.0f;
+                    ph5 += HAT_HZ[5] * dsp::INV_SR; if (ph5 >= 1.0f) ph5 -= 1.0f;
+                    float m = ((ph0 < 0.5f ? 1.0f : -1.0f) + (ph1 < 0.5f ? 1.0f : -1.0f) +
+                               (ph2 < 0.5f ? 1.0f : -1.0f) + (ph3 < 0.5f ? 1.0f : -1.0f) +
+                               (ph4 < 0.5f ? 1.0f : -1.0f) + (ph5 < 0.5f ? 1.0f : -1.0f)) * (1.0f / 6.0f);
+                    float dec = (sl == 6) ? 62.0f : ((sl == 8) ? 32.0f : 11.5f);
+                    float amp = (sl == 6) ? 0.72f : ((sl == 8) ? 0.80f : 0.78f);
+                    float sizzle = hp_n * 0.58f + m * 0.42f;
+                    out = sizzle * expf(-tf * dec) * amp;
+                    break;
+                }
+                case 11: {
+                    /* B3: Classic 80s Analog Cowbell (545 Hz + 815 Hz clipped metallic pair) */
+                    ph0 += 545.0f * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += 815.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    float sq = ((ph0 < 0.5f ? 1.0f : -1.0f) + (ph1 < 0.5f ? 1.0f : -1.0f)) * 0.5f;
+                    float env = expf(-tf * 17.0f) * 0.75f + expf(-tf * 85.0f) * 0.45f;
+                    out = dsp::fast_tanh(sq * 1.4f) * env * 0.62f;
+                    break;
+                }
+                case 12: {
+                    /* C4: Bright 80s Crash Cymbal burst */
+                    ph0 += 2760.0f * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += 4110.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    ph2 += 6230.0f * dsp::INV_SR; if (ph2 >= 1.0f) ph2 -= 1.0f;
+                    ph3 += 8490.0f * dsp::INV_SR; if (ph3 >= 1.0f) ph3 -= 1.0f;
+                    float m = (dsp::fast_sin01(ph0) + dsp::fast_sin01(ph1) +
+                               dsp::fast_sin01(ph2) + dsp::fast_sin01(ph3)) * 0.25f;
+                    out = (hp_n * 0.55f + m * 0.45f) * expf(-tf * 6.5f) * 0.78f;
+                    break;
+                }
+                case 13: {
+                    /* C#4: Deep Synthwave 808 Sub-Kick */
+                    float hz = 43.0f + 95.0f * expf(-tf * 32.0f);
+                    ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    out = dsp::fast_tanh(dsp::fast_sin01(ph0) * 1.8f) * expf(-tf * 8.5f) * 0.94f;
+                    break;
+                }
+                case 14: {
+                    /* D4: Reverse Gated Snare Swell (0..225 ms riser into hard slam!) */
+                    float u = tf * (1.0f / 0.225f);
+                    float env = (u < 1.0f) ? (u * u * u) : 0.0f;
+                    out = dsp::fast_tanh((lp_n * 0.75f + lp2_n * 0.35f) * env * 1.6f) * 0.88f;
+                    break;
+                }
+                case 15: {
+                    /* D#4: Punchy F-Minor 80s Juno Brass Stab (F3 + Ab3 + C4 + F4) */
+                    static const float FM_HZ[4] = {174.61f, 207.65f, 261.63f, 349.23f};
+                    ph0 += FM_HZ[0] * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += FM_HZ[1] * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    ph2 += FM_HZ[2] * dsp::INV_SR; if (ph2 >= 1.0f) ph2 -= 1.0f;
+                    ph3 += FM_HZ[3] * dsp::INV_SR; if (ph3 >= 1.0f) ph3 -= 1.0f;
+                    float saw = ((2.0f * ph0 - 1.0f) + (2.0f * ph1 - 1.0f) +
+                                 (2.0f * ph2 - 1.0f) + (2.0f * ph3 - 1.0f)) * 0.25f;
+                    float atk = (tf < 0.004f) ? (tf * 250.0f) : 1.0f;
+                    out = dsp::fast_tanh(saw * 1.6f) * atk * expf(-tf * 8.0f) * 0.85f;
+                    break;
+                }
+                default: break;
+            }
+
+            /* Smooth 4 ms anti-click tail fade at end of each 0.25s slice */
+            if (t > slice_len - 192u) {
+                out *= (float)(slice_len - t) * (1.0f / 192.0f);
+            }
+            float c = dsp::clampf(out, -0.98f, 0.98f);
+            data[sl * slice_len + t] = (int16_t)(c * 32760.0f);
+        }
+    }
+    length = total;
+    builtin_kit_id = 1u;
     rebuild_peaks();
 }
 
@@ -173,6 +381,7 @@ void SampleBuffer::normalize_recorded() {
             data[i] = (int16_t)v;
         }
     }
+    builtin_kit_id = 255u;
     rebuild_peaks();
 }
 
@@ -424,6 +633,7 @@ static inline float eval_wave(WaveShape sh, float ph, float dt, float inv_dt, fl
 
 void SoundEngine::record_sample_block(const float* in_l, const float* in_r, uint32_t nframes) {
     if (!sample_.is_recording || !sample_.data || !in_l || !in_r) return;
+    sample_.builtin_kit_id = 255u;
     for (uint32_t i = 0; i < nframes; i++) {
         if (sample_.rec_pos < sample_.capacity) {
             float mono = 0.5f * (in_l[i] + in_r[i]);

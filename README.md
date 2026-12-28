@@ -108,9 +108,10 @@ Press **LOOP** or any track button (**1–4**, **ALL**) to open the 4-track tape
 | Combo | Action |
 | --- | --- |
 | **X** (nothing selected) | Splits the clip at the playhead. |
-| **Y** (empty clipboard) | Cycles snap mode: `OFF` → `BEAT` → `BAR` → `CLIP`. |
-| **Hold FN + turn TYPE** | Highlights a time range on the selected track(s). Press **X** to copy it, scrub to a new spot, then press **Y** to paste. |
-| **Double-tap FN** over a clip | First double-tap selects and copies that whole clip. Double-tap **FN** again over any clip to paste it flush against the end of that clip. |
+| **Y** (empty clipboard) | Cycles snap mode: `OFF` → `BEAT` → `BAR` → `CLIP`. When enabled, both recording/edit points and loop ends snap to the selected grid. |
+| **Hold FN + turn TYPE** | Highlights a time range on the selected track(s). Press **X** to copy (lifts a copy into the bar above while keeping the original) or **Y** to cut (lifts the segment off the track into the bar). Scrub to where you want it—the bar stays aligned to the playhead—and press **Y** to drop it in place. |
+| **FN + CLR** over a clip | Cuts (lifts) that whole clip off the track into the top bar. Press **Y** anywhere to drop it. |
+| **Double-tap FN** over a clip | First double-tap copies that whole clip into the lifted bar. Double-tap **FN** again over any clip to drop it flush against the end of that clip. |
 | **FN + X / FN + Y** | Undo / Redo. |
 | **Tap CLR** | Cancels FX placement, clears a selection/clipboard, or deletes the clip or FX under the playhead. Fires on release. |
 | **Hold CLR + 1–4 / ALL** | Wipes an entire track, or all four tracks. |
@@ -123,7 +124,7 @@ Press **LOOP** or any track button (**1–4**, **ALL**) to open the 4-track tape
 | **Hold MENU + 1–4 / ALL** | Applies an FX across the entire length of that track (or all four tracks). |
 | **UP / DOWN** over an FX | Switches the FX type: `SPEED`, `VOL`, `GRAIN`, `FILT`, `CRUSH`, `SPACE`. Turn **A–D** to tweak its four parameters. |
 | **A / B / C / D** over a clip | Clip speed (25–400%), gain (0–200%), pan, fade ms (**FN + D** reverses the clip). **+ / -** nudges the last touched clip parameter. |
-| **A / B / C / D** on empty tape | Tape speed (`-400%` to `+400%`), selected track volume (0–200%), scrub position, loop toggle (loops from `0.0` to the last recorded audio). |
+| **A / B / C / D** on empty tape | Tape speed (`-400%` to `+400%`), selected track volume (0–200%), scrub position, loop mode: `OFF`, `ALL` (`0.0` to last clip), `SNGL` (independent per-track playheads looping each track on its own length), or `1`–`4` (all tracks loop on track 1, 2, 3, or 4's start-to-end span). Tap **LOOP** while on Tape to cycle loop modes anytime. |
 
 ### Endless Sequencer
 

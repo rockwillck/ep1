@@ -120,6 +120,120 @@ struct ProjectFileHeader {
     uint32_t        loop_out;
 };
 
+static constexpr int NUM_FACTORY_PATCHES = 11;
+
+static const char* factory_patch_name(int f_idx) {
+    static const char* FACT_NAMES[NUM_FACTORY_PATCHES] = {
+        "WARM DRIFT SAW", "VELVET PAD", "LOFI EP KEYS", "ACOUSTIC PLUCK",
+        "WARM CELLO BOW", "MELODIC TAPE", "BOOMBAP KIT", "SUB BASS",
+        "BLINDING LEAD", "80S SYNTH BASS", "80S LINN KIT"
+    };
+    return (f_idx >= 0 && f_idx < NUM_FACTORY_PATCHES) ? FACT_NAMES[f_idx] : "USER PATCH";
+}
+
+static void populate_factory_patch(PatchSlotMeta& pm, int f_idx) {
+    static const EngineType FACT_ENG[NUM_FACTORY_PATCHES] = {
+        ENGINE_SYNTH, ENGINE_SYNTH, ENGINE_SYNTH, ENGINE_STRING,
+        ENGINE_STRING, ENGINE_SAMPLER, ENGINE_DRUM_SLICER, ENGINE_SYNTH,
+        ENGINE_SYNTH, ENGINE_SYNTH, ENGINE_DRUM_SLICER
+    };
+    pm.occupied       = true;
+    pm.is_factory     = true;
+    pm.has_sample_wav = false;
+    copy_str(pm.name, 16, factory_patch_name(f_idx));
+    pm.engine = FACT_ENG[f_idx];
+    pm.patch.init_default();
+    pm.patch.engine = FACT_ENG[f_idx];
+    pm.eq = EqFxParams{};
+
+    if (f_idx == 1) {
+        pm.patch.layers[0].shape = WAVE_SAW;  pm.patch.layers[0].level = 0.65f; pm.patch.layers[0].detune = -12.0f;
+        pm.patch.layers[1].shape = WAVE_TRI;  pm.patch.layers[1].level = 0.65f; pm.patch.layers[1].detune = +12.0f;
+        pm.patch.layers[2].shape = WAVE_SINE; pm.patch.layers[2].octave = -1;   pm.patch.layers[2].level = 0.55f;
+        pm.patch.amp_env.attack = 0.55f; pm.patch.amp_env.release = 1.20f;
+        pm.patch.filter.cutoff = 0.52f;  pm.patch.filter.res = 0.18f;
+        pm.eq.reverb_mix = 0.45f;
+    } else if (f_idx == 2) {
+        pm.patch.layers[0].shape = WAVE_SINE; pm.patch.layers[0].level = 0.85f;
+        pm.patch.layers[1].shape = WAVE_TRI;  pm.patch.layers[1].octave = 1;    pm.patch.layers[1].level = 0.28f;
+        pm.patch.layers[2].shape = WAVE_NOISE;pm.patch.layers[2].level = 0.04f;
+        pm.patch.amp_env.attack = 0.006f; pm.patch.amp_env.decay = 0.65f; pm.patch.amp_env.sustain = 0.25f;
+        pm.patch.lfo.target = MOD_PITCH; pm.patch.lfo.rate = 3.8f; pm.patch.lfo.depth = 0.04f;
+        pm.eq.tape_sat = 0.35f;
+    } else if (f_idx == 3) {
+        pm.patch.string_p.mode_bow = 0.0f; pm.patch.string_p.damping = 0.28f; pm.patch.string_p.body = 0.65f;
+        pm.patch.amp_env.attack = 0.002f; pm.patch.amp_env.sustain = 0.95f; pm.patch.amp_env.release = 0.80f;
+    } else if (f_idx == 4) {
+        pm.patch.string_p.mode_bow = 0.92f; pm.patch.string_p.damping = 0.20f; pm.patch.string_p.body = 0.85f;
+        pm.patch.amp_env.attack = 0.22f; pm.patch.amp_env.sustain = 0.95f; pm.patch.amp_env.release = 0.45f;
+        pm.eq.reverb_mix = 0.38f;
+    } else if (f_idx == 6) {
+        /* BOOMBAP KIT: dry, tight & punchy */
+        pm.patch.amp_env.attack  = 0.002f;
+        pm.patch.amp_env.sustain = 1.0f;
+        pm.patch.amp_env.release = 0.16f;
+        pm.patch.filter.cutoff   = 0.92f;
+        pm.patch.filter.res      = 0.10f;
+        pm.eq.delay_mix  = 0.0f;
+        pm.eq.reverb_mix = 0.0f;
+        pm.eq.tape_sat   = 0.22f;
+    } else if (f_idx == 7) {
+        pm.patch.layers[0].shape = WAVE_SUB; pm.patch.layers[0].octave = -1; pm.patch.layers[0].level = 0.95f;
+        pm.patch.layers[1].shape = WAVE_TRI; pm.patch.layers[1].level = 0.25f;
+        pm.patch.layers[2].level = 0.0f;
+        pm.patch.filter.cutoff = 0.35f; pm.patch.filter.drive = 0.30f;
+        pm.eq.delay_mix  = 0.0f;
+        pm.eq.reverb_mix = 0.0f;
+    } else if (f_idx == 8) {
+        /* BLINDING LEAD: 80s Juno-106 / Prophet-5 detuned sawtooth brass lead (171 BPM Blinding Lights!) */
+        pm.patch.layers[0].shape = WAVE_SAW;    pm.patch.layers[0].level = 0.90f; pm.patch.layers[0].octave = 0;  pm.patch.layers[0].detune = -10.0f;
+        pm.patch.layers[1].shape = WAVE_SAW;    pm.patch.layers[1].level = 0.88f; pm.patch.layers[1].octave = 0;  pm.patch.layers[1].detune = +10.0f;
+        pm.patch.layers[2].shape = WAVE_SQUARE; pm.patch.layers[2].level = 0.34f; pm.patch.layers[2].octave = -1; pm.patch.layers[2].detune = +3.0f; pm.patch.layers[2].pw_morph = 0.44f;
+        pm.patch.drift = 0.28f;
+        pm.patch.amp_env.attack  = 0.003f; pm.patch.amp_env.decay = 0.36f; pm.patch.amp_env.sustain = 0.78f; pm.patch.amp_env.release = 0.32f;
+        pm.patch.mod_env.attack  = 0.002f; pm.patch.mod_env.decay = 0.34f; pm.patch.mod_env.sustain = 0.28f; pm.patch.mod_env.release = 0.26f;
+        pm.patch.mod_env_target  = MOD_CUTOFF;
+        pm.patch.mod_env_depth   = 0.45f;
+        pm.patch.lfo.shape  = LFO_SINE; pm.patch.lfo.target = MOD_PITCH; pm.patch.lfo.rate = 4.6f; pm.patch.lfo.depth = 0.015f;
+        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.54f; pm.patch.filter.res = 0.24f; pm.patch.filter.drive = 0.32f; pm.patch.filter.keytrack = 0.45f;
+        pm.patch.master_gain     = 0.86f;
+        pm.eq.eq_low_db  = 1.5f;  pm.eq.eq_mid_db = 2.5f; pm.eq.eq_high_db = 3.5f; pm.eq.eq_mid_hz = 1700.0f;
+        pm.eq.tape_sat   = 0.36f;
+        pm.eq.delay_mix  = 0.16f; pm.eq.delay_time = 0.175f; pm.eq.delay_fb = 0.28f; /* 1/8 note @ 171 BPM! */
+        pm.eq.reverb_mix = 0.34f; pm.eq.reverb_size = 0.62f;
+    } else if (f_idx == 9) {
+        /* 80S SYNTH BASS: Driving Juno/Prophet octave sawtooth + sub bassline (Blinding Lights!) */
+        pm.patch.layers[0].shape = WAVE_SAW; pm.patch.layers[0].level = 0.92f; pm.patch.layers[0].octave = -1; pm.patch.layers[0].detune = -6.0f;
+        pm.patch.layers[1].shape = WAVE_SAW; pm.patch.layers[1].level = 0.78f; pm.patch.layers[1].octave = 0;  pm.patch.layers[1].detune = +6.0f;
+        pm.patch.layers[2].shape = WAVE_SUB; pm.patch.layers[2].level = 0.75f; pm.patch.layers[2].octave = -1; pm.patch.layers[2].detune = 0.0f;
+        pm.patch.drift = 0.14f;
+        pm.patch.amp_env.attack  = 0.002f; pm.patch.amp_env.decay = 0.22f; pm.patch.amp_env.sustain = 0.60f; pm.patch.amp_env.release = 0.13f;
+        pm.patch.mod_env.attack  = 0.002f; pm.patch.mod_env.decay = 0.16f; pm.patch.mod_env.sustain = 0.08f; pm.patch.mod_env.release = 0.12f;
+        pm.patch.mod_env_target  = MOD_CUTOFF;
+        pm.patch.mod_env_depth   = 0.50f;
+        pm.patch.lfo.depth       = 0.0f;
+        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.34f; pm.patch.filter.res = 0.28f; pm.patch.filter.drive = 0.44f; pm.patch.filter.keytrack = 0.25f;
+        pm.patch.master_gain     = 0.88f;
+        pm.eq.eq_low_db  = 4.0f;  pm.eq.eq_mid_db = 0.5f; pm.eq.eq_high_db = 1.5f; pm.eq.eq_mid_hz = 950.0f;
+        pm.eq.tape_sat   = 0.42f;
+        pm.eq.delay_mix  = 0.0f;  pm.eq.reverb_mix = 0.0f;
+    } else if (f_idx == 10) {
+        /* 80S LINN KIT: Crisp LinnDrum/TR-707 kit with baked-in gated-reverb snare on D3 (wide-open filter!) */
+        pm.patch.amp_env.attack  = 0.002f; pm.patch.amp_env.decay = 0.40f; pm.patch.amp_env.sustain = 1.0f; pm.patch.amp_env.release = 0.35f;
+        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.96f; pm.patch.filter.res = 0.08f; pm.patch.filter.drive = 0.18f; pm.patch.filter.keytrack = 0.0f;
+        pm.patch.master_gain     = 0.90f;
+        for (int k = 0; k < NUM_KEYS; k++) pm.patch.sampler_p.slice_gain[k] = 1.0f;
+        pm.eq.eq_low_db  = 2.0f;  pm.eq.eq_mid_db = 0.5f; pm.eq.eq_high_db = 2.5f; pm.eq.eq_mid_hz = 2200.0f;
+        pm.eq.tape_sat   = 0.26f;
+        pm.eq.delay_mix  = 0.0f;  pm.eq.reverb_mix = 0.0f;
+    }
+}
+
+static bool is_linn_kit_patch(const PatchSlotMeta& pm) {
+    return pm.occupied && pm.is_factory && pm.engine == ENGINE_DRUM_SLICER &&
+           pm.name[0] == '8' && pm.name[1] == '0' && pm.name[2] == 'S';
+}
+
 alignas(8) static uint8_t g_state_raw[sizeof(SystemStateFile)];
 
 void GrooveboxApp::init(int16_t* tape_pool, uint32_t tape_pool_cap,
@@ -197,63 +311,14 @@ void GrooveboxApp::init(int16_t* tape_pool, uint32_t tape_pool_cap,
         songs[i].tracks_used_mask = 0x00u;
     }
 
-    /* Populate Factory Patch Library (8 curated sounds + 6 free user slots!) */
-    static const char* FACT_NAMES[8] = {
-        "WARM DRIFT SAW", "VELVET PAD", "LOFI EP KEYS", "ACOUSTIC PLUCK",
-        "WARM CELLO BOW", "MELODIC TAPE", "BOOMBAP KIT", "SUB BASS"
-    };
-    static const EngineType FACT_ENG[8] = {
-        ENGINE_SYNTH, ENGINE_SYNTH, ENGINE_SYNTH, ENGINE_STRING,
-        ENGINE_STRING, ENGINE_SAMPLER, ENGINE_DRUM_SLICER, ENGINE_SYNTH
-    };
+    /* Populate Factory Patch Library (11 curated sounds + 3 free user slots!) */
     for (int i = 0; i < MAX_PATCHES; i++) {
-        patches[i].occupied = (i < 8);
-        patches[i].is_factory = (i < 8);
-        if (i < 8) {
-            copy_str(patches[i].name, 16, FACT_NAMES[i]);
-            patches[i].engine = FACT_ENG[i];
-            patches[i].patch.init_default();
-            patches[i].patch.engine = FACT_ENG[i];
-            patches[i].eq = EqFxParams{};
-            /* Bake curated musical presets right into PatchSlotMeta */
-            if (i == 1) {
-                patches[i].patch.layers[0].shape = WAVE_SAW;  patches[i].patch.layers[0].level = 0.65f; patches[i].patch.layers[0].detune = -12.0f;
-                patches[i].patch.layers[1].shape = WAVE_TRI;  patches[i].patch.layers[1].level = 0.65f; patches[i].patch.layers[1].detune = +12.0f;
-                patches[i].patch.layers[2].shape = WAVE_SINE; patches[i].patch.layers[2].octave = -1;   patches[i].patch.layers[2].level = 0.55f;
-                patches[i].patch.amp_env.attack = 0.55f; patches[i].patch.amp_env.release = 1.20f;
-                patches[i].patch.filter.cutoff = 0.52f;  patches[i].patch.filter.res = 0.18f;
-                patches[i].eq.reverb_mix = 0.45f;
-            } else if (i == 2) {
-                patches[i].patch.layers[0].shape = WAVE_SINE; patches[i].patch.layers[0].level = 0.85f;
-                patches[i].patch.layers[1].shape = WAVE_TRI;  patches[i].patch.layers[1].octave = 1;    patches[i].patch.layers[1].level = 0.28f;
-                patches[i].patch.layers[2].shape = WAVE_NOISE;patches[i].patch.layers[2].level = 0.04f;
-                patches[i].patch.amp_env.attack = 0.006f; patches[i].patch.amp_env.decay = 0.65f; patches[i].patch.amp_env.sustain = 0.25f;
-                patches[i].patch.lfo.target = MOD_PITCH; patches[i].patch.lfo.rate = 3.8f; patches[i].patch.lfo.depth = 0.04f;
-                patches[i].eq.tape_sat = 0.35f;
-            } else if (i == 3) {
-                patches[i].patch.string_p.mode_bow = 0.0f; patches[i].patch.string_p.damping = 0.28f; patches[i].patch.string_p.body = 0.65f;
-                patches[i].patch.amp_env.attack = 0.002f; patches[i].patch.amp_env.sustain = 0.95f; patches[i].patch.amp_env.release = 0.80f;
-            } else if (i == 4) {
-                patches[i].patch.string_p.mode_bow = 0.92f; patches[i].patch.string_p.damping = 0.20f; patches[i].patch.string_p.body = 0.85f;
-                patches[i].patch.amp_env.attack = 0.22f; patches[i].patch.amp_env.sustain = 0.95f; patches[i].patch.amp_env.release = 0.45f;
-                patches[i].eq.reverb_mix = 0.38f;
-            } else if (i == 6) {
-                /* BOOMBAP KIT: dry, tight & punchy (matches ENGINE_DRUM_SLICER defaults every time!) */
-                patches[i].patch.amp_env.attack  = 0.002f;
-                patches[i].patch.amp_env.sustain = 1.0f;
-                patches[i].patch.amp_env.release = 0.12f;
-                patches[i].eq.delay_mix  = 0.0f;
-                patches[i].eq.reverb_mix = 0.0f;
-                patches[i].eq.tape_sat   = 0.22f;
-            } else if (i == 7) {
-                patches[i].patch.layers[0].shape = WAVE_SUB; patches[i].patch.layers[0].octave = -1; patches[i].patch.layers[0].level = 0.95f;
-                patches[i].patch.layers[1].shape = WAVE_TRI; patches[i].patch.layers[1].level = 0.25f;
-                patches[i].patch.layers[2].level = 0.0f;
-                patches[i].patch.filter.cutoff = 0.35f; patches[i].patch.filter.drive = 0.30f;
-                patches[i].eq.delay_mix  = 0.0f;
-                patches[i].eq.reverb_mix = 0.0f;
-            }
+        if (i < NUM_FACTORY_PATCHES) {
+            populate_factory_patch(patches[i], i);
         } else {
+            patches[i].occupied = false;
+            patches[i].is_factory = false;
+            patches[i].has_sample_wav = false;
             patches[i].name[0] = '\0';
             patches[i].engine = ENGINE_SYNTH;
             patches[i].patch.init_default();
@@ -304,8 +369,13 @@ void GrooveboxApp::restore_active_sample_audio(bool want_live_smp) {
         }
     }
 
-    /* Fallback: built-in factory demo kit */
-    sound.sample_buf().generate_demo_drum_loop();
+    /* Fallback: built-in factory kit matching active patch (80S LINN KIT vs DEMO/BOOMBAP KIT) */
+    if (active_patch_idx >= 0 && active_patch_idx < MAX_PATCHES &&
+        is_linn_kit_patch(patches[active_patch_idx])) {
+        sound.sample_buf().generate_80s_linn_kit();
+    } else {
+        sound.sample_buf().generate_demo_drum_loop();
+    }
 }
 
 bool GrooveboxApp::save_project_file11(const char fn[11]) {
@@ -383,7 +453,9 @@ bool GrooveboxApp::save_project_file11(const char fn[11]) {
     hdr->octave            = octave;
     hdr->track_sel_mask    = tape.track_sel_mask;
     hdr->track_mute_mask   = tape.track_mute_mask;
-    hdr->loop_enabled      = tape.loop_enabled ? 1u : 0u;
+    uint8_t lm             = (uint8_t)tape.loop_mode;
+    if (lm == 0u && tape.loop_enabled) lm = (uint8_t)LOOP_ALL;
+    hdr->loop_enabled      = lm;
     hdr->snap_mode         = (uint8_t)tape.snap_mode;
     hdr->last_fx_type      = (uint8_t)tape.last_fx_type;
     hdr->seq_step_rec      = seq.step_rec ? 1u : 0u;
@@ -429,6 +501,10 @@ bool GrooveboxApp::load_project_file11(const char fn[11], bool restore_synth) {
     memcpy(tape.clips,     h1->clips,     sizeof(tape.clips));
     memcpy(tape.fx_clips,  h1->fx_clips,  sizeof(tape.fx_clips));
     memcpy(tape.track_vol, h1->track_vol, sizeof(tape.track_vol));
+    /* Migrate untouched legacy 85% default track volumes to unity 100% parity with live playing */
+    for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+        if (fabsf(tape.track_vol[t] - 0.85f) < 0.005f) tape.track_vol[t] = 1.0f;
+    }
 
     uint32_t samps = h1->audio_samples;
     if (samps > tape.pool_cap()) samps = tape.pool_cap();
@@ -442,7 +518,7 @@ bool GrooveboxApp::load_project_file11(const char fn[11], bool restore_synth) {
         tape.track_sel_mask  = (h2->track_sel_mask & 0x0Fu) ? (h2->track_sel_mask & 0x0Fu) : 0x01u;
         tape.track_mute_mask = h2->track_mute_mask & 0x0Fu;
         tape.tape_speed      = dsp::clampf(h2->tape_speed, -4.0f, 4.0f);
-        tape.loop_enabled    = (h2->loop_enabled != 0u);
+        tape.set_loop_mode((h2->loop_enabled < (uint8_t)LOOP_COUNT) ? (TapeLoopMode)h2->loop_enabled : LOOP_ALL);
         tape.loop_in         = h2->loop_in;
         tape.loop_out        = h2->loop_out;
         tape.snap_mode       = (h2->snap_mode < SNAP_COUNT) ? (TapeSnapMode)h2->snap_mode : SNAP_BEAT;
@@ -531,6 +607,23 @@ bool GrooveboxApp::mount_and_load_sd() {
                 engine_eq[ENGINE_DRUM_SLICER].delay_mix  = 0.0f;
                 engine_eq[ENGINE_DRUM_SLICER].reverb_mix = 0.0f;
                 engine_eq[ENGINE_DRUM_SLICER].tape_sat   = 0.22f;
+            }
+
+            /* Auto-populate newly added Blinding Lights / 80s Linn factory presets (Slots 8..10) into
+             * unoccupied slots on existing SD cards without ever overwriting user-saved patches! */
+            for (int f = 8; f < NUM_FACTORY_PATCHES; f++) {
+                const char* fname = factory_patch_name(f);
+                bool exists = false;
+                for (int k = 0; k < MAX_PATCHES; k++) {
+                    if (patches[k].occupied && strcmp(patches[k].name, fname) == 0) { exists = true; break; }
+                }
+                if (!exists) {
+                    int dst = !patches[f].occupied ? f : -1;
+                    if (dst < 0) {
+                        for (int k = 8; k < MAX_PATCHES; k++) if (!patches[k].occupied) { dst = k; break; }
+                    }
+                    if (dst >= 0) populate_factory_patch(patches[dst], f);
+                }
             }
 
             active_patch_idx  = (g_state_blob.v1.active_patch_idx < (uint8_t)MAX_PATCHES &&
@@ -805,9 +898,9 @@ bool GrooveboxApp::create_new_project(int target_slot) {
     tape.clear_all_tracks();
     tape.reset_playhead();
     tape.tape_speed = 1.0f;
-    tape.loop_enabled = false;
+    tape.set_loop_mode(LOOP_OFF);
     tape.track_mute_mask = 0u;
-    for (int t = 0; t < NUM_TAPE_TRACKS; t++) tape.track_vol[t] = 0.85f;
+    for (int t = 0; t < NUM_TAPE_TRACKS; t++) tape.track_vol[t] = 1.0f;
     seq.clear_sequence();
     seq.step_rec = false;
     seq.transpose = 0;
@@ -903,8 +996,8 @@ bool GrooveboxApp::export_project_wav(int slot) {
     memcpy(h + 36, "data", 4); w32(h + 40, data_bytes);
 
     /* Render 4-track tape mix + all real-time Tape FX offline cleanly! */
-    bool saved_loop = tape.loop_enabled;
-    tape.loop_enabled = false;
+    TapeLoopMode saved_lm = (tape.loop_mode == LOOP_OFF && tape.loop_enabled) ? LOOP_ALL : tape.loop_mode;
+    tape.set_loop_mode(LOOP_OFF);
     tape.reset_playhead();
     tape.playing = true;
 
@@ -924,7 +1017,7 @@ bool GrooveboxApp::export_project_wav(int slot) {
         done += n;
     }
     tape.playing = false;
-    tape.loop_enabled = saved_loop;
+    tape.set_loop_mode(saved_lm);
     tape.reset_playhead();
 
     char fn[11];
@@ -974,6 +1067,7 @@ static bool read_sample_wav11(const char fn[11], SampleBuffer& sb) {
     if (samps > sb.capacity) samps = sb.capacity;
     memcpy(sb.data, g_sd_xfer_buf + 44, samps * 2u);
     sb.length = samps;
+    sb.builtin_kit_id = 255u;
     sb.rebuild_peaks();
     return true;
 }
@@ -1030,10 +1124,14 @@ void GrooveboxApp::load_patch_slot(int slot) {
                 has_live_sample = false;
             }
         } else {
-            /* Factory SMP/DRM patch: only regenerate built-in factory kit if a different sample was in RAM! */
+            /* Factory SMP/DRM patch: load the matching built-in kit (80S LINN KIT vs DEMO/BOOMBAP KIT)! */
+            const bool want_linn = is_linn_kit_patch(patches[slot]);
+            const uint8_t want_id = want_linn ? 1u : 0u;
             if (active_sample_idx != 0 || sample_dirty || has_live_sample ||
+                sound.sample_buf().builtin_kit_id != want_id ||
                 sound.sample_buf().length != 48000u * 4u) {
-                sound.sample_buf().generate_demo_drum_loop();
+                if (want_linn) sound.sample_buf().generate_80s_linn_kit();
+                else           sound.sample_buf().generate_demo_drum_loop();
             }
             active_sample_idx = 0;
             sample_dirty = false;
@@ -1101,7 +1199,8 @@ bool GrooveboxApp::load_sample_slot(int slot) {
     if (slot < 0 || slot >= MAX_SAMPLES || !samples[slot].occupied) return false;
     SampleBuffer& sb = sound.sample_buf();
     if (slot == 0) {
-        if (active_sample_idx != 0 || sample_dirty || has_live_sample || sb.length != 48000u * 4u) {
+        if (active_sample_idx != 0 || sample_dirty || has_live_sample ||
+            sb.builtin_kit_id != 0u || sb.length != 48000u * 4u) {
             sb.generate_demo_drum_loop();
         }
         active_sample_idx = 0;
@@ -1458,6 +1557,8 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
             metro.countin_beats = CI[cur];
         } else if (enc == 2) {
             tape.snap_enabled = (delta > 0);
+            if (delta > 0 && tape.snap_mode == SNAP_OFF) tape.snap_mode = SNAP_BEAT;
+            else if (delta < 0)                          tape.snap_mode = SNAP_OFF;
         } else if (enc == 3) {
             metro.volume = dsp::clampf(metro.volume + step, 0.0f, 1.0f);
         }
@@ -1645,7 +1746,7 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
                     project_dirty = true;
                 }
                 if (enc == 2) tape.scrub(delta * 12000);
-                if (enc == 3) { tape.toggle_loop_region(); project_dirty = true; }
+                if (enc == 3) { tape.step_loop_mode(delta > 0 ? +1 : -1); project_dirty = true; }
             }
             break;
         }
@@ -1801,7 +1902,16 @@ void GrooveboxApp::tick(const InputFrame& in) {
         if (!has_active) proj_list_sel = 0u;
     }
     if (pressed(BTN_VIEW_7)) { active_view = VIEW_EQ_FX;    active_popup = POPUP_NONE; }
-    if (pressed(BTN_LOOP))   { active_view = VIEW_TAPE;     active_popup = POPUP_NONE; }
+    if (pressed(BTN_LOOP))   {
+        if (active_view == VIEW_TAPE && active_popup == POPUP_NONE) {
+            int nxt = ((int)tape.loop_mode + 1) % (int)LOOP_COUNT;
+            tape.set_loop_mode((TapeLoopMode)nxt);
+            project_dirty = true;
+        } else {
+            active_view = VIEW_TAPE;
+            active_popup = POPUP_NONE;
+        }
+    }
     if (pressed(BTN_PTN))    { active_view = VIEW_SEQ;      active_popup = POPUP_NONE; }
     if (pressed(BTN_MEM))    { active_view = VIEW_MEM;      active_popup = POPUP_NONE; mem_status_str[0] = '\0'; }
 
@@ -1850,7 +1960,17 @@ void GrooveboxApp::tick(const InputFrame& in) {
     clr_held_  = clr_held;
     menu_held_ = menu_held;
 
-    if (pressed(BTN_CLR))  clr_combo_used  = false;
+    if (pressed(BTN_CLR)) {
+        clr_combo_used = false;
+        /* FN + CLR over a clip on TAPE cuts (lifts) that whole clip into the lifted bar! */
+        if (fn_held && active_view == VIEW_TAPE && !tape.has_selection) {
+            if (tape.cut_hovered_clip()) {
+                fn_combo_used = true;
+                clr_combo_used = true;
+                project_dirty = true;
+            }
+        }
+    }
     if (pressed(BTN_MENU)) menu_combo_used = false;
     if (pressed(BTN_FN)) {
         fn_scrolled = false;
@@ -1867,6 +1987,7 @@ void GrooveboxApp::tick(const InputFrame& in) {
                         uint32_t paste_pos = hover->start_frame + hover->len_frames;
                         if (tape.paste_clipboard_at(paste_pos, false)) {
                             tape.clipboard_has = false;
+                            tape.clipboard_is_cut = false;
                             tape.set_playhead_frame(paste_pos);
                             project_dirty = true;
                         }
@@ -2003,7 +2124,7 @@ void GrooveboxApp::tick(const InputFrame& in) {
         if (active_view == VIEW_TAPE) {
             if (tape.fx_placing)          tape.cancel_fx_place();
             else if (tape.has_selection)  tape.clear_selection();
-            else if (tape.clipboard_has)  tape.clipboard_has = false;
+            else if (tape.clipboard_has)  { tape.clipboard_has = false; tape.clipboard_is_cut = false; }
             else if (tape.delete_at_playhead()) project_dirty = true;
         } else if (active_view == VIEW_SEQ) {
             note_q_.push(NoteEvent{CMD_SEQ_CLEAR, 0u, 0u, 0u});
@@ -2200,9 +2321,13 @@ void GrooveboxApp::tick(const InputFrame& in) {
             if (fn_held) {
                 fn_combo_used = true;
                 (void)tape.redo();
+            } else if (tape.has_selection) {
+                /* Y with a range selected cuts (lifts) that exact segment into the lifted bar above! */
+                if (tape.cut_selection()) project_dirty = true;
             } else if (tape.clipboard_has) {
                 if (tape.paste_clipboard()) {
                     tape.clipboard_has = false;
+                    tape.clipboard_is_cut = false;
                     project_dirty = true;
                 }
             } else {

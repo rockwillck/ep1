@@ -124,10 +124,12 @@ struct SampleBuffer {
     uint32_t length = 0;
     uint32_t rec_pos = 0;
     bool     is_recording = false;
+    uint8_t  builtin_kit_id = 0; /* 0 = DEMO/BOOMBAP KIT, 1 = 80S LINN KIT, 255 = custom/user sample */
     float    peaks[120]; /* precomputed visual peaks for fast 60fps UI */
 
     void attach(int16_t* buf, uint32_t cap);
     void generate_demo_drum_loop();
+    void generate_80s_linn_kit();
     void rebuild_peaks();
     void normalize_recorded();
 };

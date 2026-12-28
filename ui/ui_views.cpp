@@ -1766,22 +1766,86 @@ static void draw_view_tape(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) 
         g.text_center(120, cy - 3, tstr, rec_red ? col::REC_RED : col::TEXT, 1);
     }
 
-    /* 2. Four Horizontal Tape Tracks + Luminous Non-Destructive FX Overlay Clips */
+    /* 2. Four Horizontal Tape Tracks + Lifted Clipboard Bar + Loop Region + FX Clips */
     const int lx = 24, lw = 208;
     const int lane_h = 28, lane_gap = 4;
-    const uint32_t view_window_frames = 48000u * 6u;
     const int32_t  ph = (int32_t)T.playhead_frame();
-    const int32_t  t_left = ph - (int32_t)(view_window_frames / 2u);
-    const uint32_t frames_per_px = view_window_frames / (uint32_t)lw;
+    const int ph_x = lx + lw / 2;
+    const TapeLoopMode eff_loop = (T.loop_mode == LOOP_OFF && T.loop_enabled) ? LOOP_ALL : T.loop_mode;
+    const bool singles_play = (eff_loop == LOOP_SINGLES && T.playing && !T.recording);
+
+    uint32_t view_window_frames = 48000u * 6u;
+    int32_t  t_left = ph - (int32_t)(view_window_frames / 2u);
+    if (singles_play) {
+        /* Keep all 4 tracks stationary & aligned on ONE shared timeline framed cleanly to the arrangement,
+         * while each track's independent trackhead needle glides across its own [start..end] loop! */
+        uint32_t arr_min = 0xFFFFFFFFu, arr_max = 0u;
+        for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+            uint32_t ts = 0u, te = 0u;
+            if (T.get_track_bounds((uint8_t)t, ts, te)) {
+                if (ts < arr_min) arr_min = ts;
+                if (te > arr_max) arr_max = te;
+            }
+        }
+        for (int ci = 0; ci < TAPE_MAX_CLIPS; ci++) {
+            const TapeClip& c = T.clips[ci];
+            if (!c.active || c.len_frames == 0u) continue;
+            if (c.start_frame < arr_min) arr_min = c.start_frame;
+            uint32_t ce = c.start_frame + c.len_frames;
+            if (ce > arr_max) arr_max = ce;
+        }
+        if (arr_min != 0xFFFFFFFFu && arr_max > arr_min + 1024u) {
+            uint32_t arr_span = arr_max - arr_min;
+            if (arr_span <= 48000u * 28u) {
+                uint32_t pad = arr_span / 12u;
+                if (pad < 12000u) pad = 12000u;
+                uint32_t fit = arr_span + pad * 2u;
+                if (fit < 48000u * 4u) fit = 48000u * 4u;
+                view_window_frames = fit;
+                t_left = (int32_t)arr_min - (int32_t)((view_window_frames - arr_span) / 2u);
+            }
+        }
+    }
+    uint32_t frames_per_px = view_window_frames / (uint32_t)lw;
+    if (frames_per_px < 1u) frames_per_px = 1u;
 
     if (T.snap_enabled) {
         float spb = (60.0f / dsp::clampf(T.bpm, 40.0f, 240.0f)) * (float)SAMPLE_RATE;
         int32_t b0 = (t_left > 0) ? (int32_t)((float)t_left / spb) : 0;
-        for (int b = b0; b < b0 + 24; b++) {
+        int n_beats = (int)((float)view_window_frames / spb) + 3;
+        if (n_beats > 64) n_beats = 64;
+        for (int b = b0; b < b0 + n_beats; b++) {
             int32_t bf = (int32_t)((float)b * spb);
             int px = lx + (bf - t_left) / (int32_t)frames_per_px;
             if (px > lx && px < lx + lw) {
-                g.vline(px, 122, (b % 4 == 0) ? 5 : 2, (b % 4 == 0) ? col::MUTED : col::GRID);
+                g.vline(px, 123, (b % 4 == 0) ? 4 : 2, (b % 4 == 0) ? col::MUTED : col::GRID);
+            }
+        }
+    }
+
+    /* Loop Region Bracket Bar at y = 123 for ALL and Track 1..4 loop modes! */
+    if (eff_loop == LOOP_ALL || (eff_loop >= LOOP_TRK_1 && eff_loop <= LOOP_TRK_4)) {
+        uint32_t ls = 0u, le = 0u;
+        bool has_lr = false;
+        uint16_t lcol = col::ENC_CORAL;
+        if (eff_loop == LOOP_ALL) {
+            ls = 0u;
+            le = T.recorded_end_frame();
+            has_lr = (le > 1024u);
+        } else {
+            uint8_t rt = (uint8_t)(eff_loop - LOOP_TRK_1);
+            has_lr = T.get_track_bounds(rt, ls, le) && (le > ls + 1024u);
+            lcol = col::TRACK[rt];
+        }
+        if (has_lr) {
+            int x0 = lx + ((int32_t)ls - t_left) / (int32_t)frames_per_px;
+            int x1 = lx + ((int32_t)le - t_left) / (int32_t)frames_per_px;
+            int cx0 = (x0 < lx) ? lx : x0;
+            int cx1 = (x1 > lx + lw) ? (lx + lw) : x1;
+            if (cx1 > cx0) {
+                g.hline(cx0, 124, cx1 - cx0, lcol);
+                if (x0 >= lx && x0 <= lx + lw) g.vline(x0, 122, 6, lcol);
+                if (x1 >= lx && x1 <= lx + lw) g.vline(x1, 122, 6, lcol);
             }
         }
     }
@@ -1796,6 +1860,9 @@ static void draw_view_tape(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) 
         bool sel  = ((T.track_sel_mask  >> t) & 1u) != 0u;
         bool mute = ((T.track_mute_mask >> t) & 1u) != 0u;
         uint16_t tcol = mute ? col::DIM : col::TRACK[t];
+
+        uint32_t ts = 0u, te = 0u;
+        bool t_has_b = T.get_track_bounds((uint8_t)t, ts, te) && (te > ts + 1024u);
 
         char tn[2] = {(char)('1' + t), '\0'};
         g.text(10, mid - 3, tn, sel ? (rec_red ? col::REC_RED : tcol) : col::DIM, 1);
@@ -1816,7 +1883,7 @@ static void draw_view_tape(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) 
             }
         }
 
-        /* Audio clips */
+        /* Audio clips rendered cleanly on the ONE shared timeline (zero ghost copies!) */
         for (int ci = 0; ci < TAPE_MAX_CLIPS; ci++) {
             const TapeClip& c = T.clips[ci];
             if (!c.active || c.track != t || c.len_frames == 0) continue;
@@ -1874,26 +1941,115 @@ static void draw_view_tape(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) 
             uint16_t fcol = FX_COLS[T.last_fx_type % TFX_COUNT];
             g.stroke_rect(x0, ty, x1 - x0, lane_h, fcol);
         }
+
+        /* Independent Per-Track Playhead Needle in SINGLES mode! */
+        if (eff_loop == LOOP_SINGLES && T.playing) {
+            if (T.recording && sel) {
+                g.vline(ph_x, ty, lane_h, col::REC_RED);
+                g.fill_rect(ph_x - 2, ty, 5, 2, col::REC_RED);
+            } else if (t_has_b) {
+                /* Subtle loop-bound ticks at [ts..te] + bright independent trackhead needle! */
+                int bx0 = lx + ((int32_t)ts - t_left) / (int32_t)frames_per_px;
+                int bx1 = lx + ((int32_t)te - t_left) / (int32_t)frames_per_px;
+                if (bx0 >= lx && bx0 <= lx + lw) {
+                    g.hline(bx0, ty + 1, 3, col::MUTED);
+                    g.hline(bx0, ty + lane_h - 2, 3, col::MUTED);
+                }
+                if (bx1 >= lx && bx1 <= lx + lw) {
+                    g.hline(bx1 - 2, ty + 1, 3, col::MUTED);
+                    g.hline(bx1 - 2, ty + lane_h - 2, 3, col::MUTED);
+                }
+                int32_t tph = (int32_t)T.track_playhead_frame((uint8_t)t);
+                int tx = lx + (tph - t_left) / (int32_t)frames_per_px;
+                if (tx >= lx && tx <= lx + lw) {
+                    g.vline(tx, ty + 1, lane_h - 2, col::TEXT);
+                    g.fill_rect(tx - 2, ty, 5, 2, tcol);
+                    g.fill_rect(tx - 2, ty + lane_h - 2, 5, 2, tcol);
+                }
+            }
+        }
     }
 
-    /* Center Playhead Needle */
-    int ph_x = lx + lw / 2;
-    uint16_t ph_col = rec_red ? col::REC_RED : col::TEXT;
-    g.vline(ph_x, 126, 130, ph_col);
-    g.fill_rect(ph_x - 2, 124, 5, 2, ph_col);
+    /* OP-1 Style "Lifted" Thin Horizontal Clipboard Bar floating cleanly above the tracks (y = 112..121)!
+     * Start of bar is locked to the center trackhead (ph_x) so pressing Y drops it straight into place! */
+    if (T.clipboard_has && T.clipboard_clip.len_frames > 0u && !singles_play) {
+        const int by = 112;
+        const int bh = 9;
+        const int bmid = by + bh / 2;
+        int bw = (int)(T.clipboard_clip.len_frames / frames_per_px);
+        if (bw < 8) bw = 8;
+        bool clipped_r = (ph_x + bw > lx + lw);
+        int bx1 = clipped_r ? (lx + lw) : (ph_x + bw);
+        int draw_w = bx1 - ph_x;
+        uint16_t lcol = col::TRACK[T.clipboard_clip.track % NUM_TAPE_TRACKS];
+
+        /* Subtle dotted vertical drop-alignment guides down to the selected target track(s)! */
+        int target_bot = 130;
+        for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
+            if ((T.track_sel_mask >> t) & 1u) target_bot = 130 + t * (lane_h + lane_gap) + 3;
+        }
+        for (int dy = by + bh + 1; dy < target_bot; dy += 3) {
+            if (!clipped_r && bx1 < lx + lw) g.pixel(bx1 - 1, dy, lcol);
+        }
+
+        if (T.clipboard_is_cut) {
+            /* CUT (lifted cleanly off track): solid tinted bar + crisp white top rim + bright waveform! */
+            g.fill_rect(ph_x, by, draw_w, bh, rgb565(24, 24, 34));
+            g.stroke_rect(ph_x, by, draw_w, bh, lcol);
+            g.hline(ph_x, by, draw_w, col::TEXT);
+        } else {
+            /* COPY (twin lifted above intact original): hollow outlined bar + subtle double-copy ghost line! */
+            g.stroke_rect(ph_x, by, draw_w, bh, lcol);
+            if (draw_w > 4) g.hline(ph_x + 2, by - 2, draw_w - 2, col::DIM);
+        }
+
+        /* Miniature waveform inside the lifted bar so you recognize the exact audio clip! */
+        for (int px = ph_x + 2; px < bx1 - 1; px += 2) {
+            uint32_t rel = (uint32_t)(px - ph_x) * frames_per_px;
+            float pk = T.peak_at_rel(T.clipboard_clip, rel, frames_per_px * 2u);
+            int h = (int)(pk * 3.2f);
+            if (h < 1) h = 1;
+            if (h > 3) h = 3;
+            g.vline(px, bmid - h, h * 2, T.clipboard_is_cut ? col::TEXT : lcol);
+        }
+
+        /* Overflow arrow cap if lifted segment extends past the right edge of viewport */
+        if (clipped_r) {
+            g.line(bx1 - 4, by + 2, bx1 - 1, bmid, col::TEXT);
+            g.line(bx1 - 4, by + bh - 3, bx1 - 1, bmid, col::TEXT);
+        }
+    }
+
+    /* Shared Center Playhead Needle (omitted during SINGLES playback where each track has its own needle!) */
+    if (!(eff_loop == LOOP_SINGLES && T.playing)) {
+        uint16_t ph_col = rec_red ? col::REC_RED : col::TEXT;
+        if (T.clipboard_has && T.clipboard_clip.len_frames > 0u) {
+            g.vline(ph_x, 120, 136, ph_col);
+        } else {
+            g.vline(ph_x, 126, 130, ph_col);
+            g.fill_rect(ph_x - 2, 124, 5, 2, ph_col);
+        }
+    }
 
     /* Crisp Status Badges */
     static const char* SN_BADGE[SNAP_COUNT] = {"SNAP:OFF", "SNAP:BEAT", "SNAP:BAR", "SNAP:CLIP"};
+    static const char* LP_KNOB[LOOP_COUNT]  = {"OFF", "ALL", "SNGL", "1", "2", "3", "4"};
+    static const char* LP_BADGE[LOOP_COUNT] = {"", "LP:ALL", "LP:SNGL", "LP:1", "LP:2", "LP:3", "LP:4"};
     g.text(10, 266, SN_BADGE[T.snap_mode % SNAP_COUNT], T.snap_enabled ? col::AMBER : col::DIM, 1);
-    if (T.fx_placing)       g.text_center(120, 266, "PLACING FX", col::PINK, 1);
-    else if (T.has_selection) g.text_center(120, 266, "X:CPY Y:PST", col::CYAN, 1);
-    if (T.clipboard_has)    g.text_right(230, 266, "COPIED", col::ENC_CORAL, 1);
-    else if (fabsf(T.tape_speed - 1.0f) > 0.005f) {
+    if (T.fx_placing)          g.text_center(120, 266, "PLACING FX", col::PINK, 1);
+    else if (T.has_selection)  g.text_center(120, 266, "X:COPY Y:CUT", col::CYAN, 1);
+    else if (T.clipboard_has)  g.text_center(120, 266, T.clipboard_is_cut ? "CUT  Y:DROP" : "COPY  Y:DROP", col::TRACK[T.clipboard_clip.track % NUM_TAPE_TRACKS], 1);
+
+    if (fabsf(T.tape_speed - 1.0f) > 0.005f) {
         char spb[10];
         Canvas::fmt_int((int32_t)(T.tape_speed * 100.0f + (T.tape_speed >= 0.0f ? 0.5f : -0.5f)), spb, 6);
         int l = 0; while (spb[l]) l++;
         if (l < 8) { spb[l++] = '%'; spb[l] = '\0'; }
         g.text_right(230, 266, spb, col::AMBER, 1);
+    } else if (eff_loop != LOOP_OFF) {
+        uint16_t lbc = (eff_loop >= LOOP_TRK_1 && eff_loop <= LOOP_TRK_4)
+                     ? col::TRACK[(int)(eff_loop - LOOP_TRK_1)] : col::ENC_CORAL;
+        g.text_right(230, 266, LP_BADGE[eff_loop % LOOP_COUNT], lbc, 1);
     }
 
     /* 3. Smart Context 4-Knob Footer: Hovered FX Clip -> Hovered Audio Clip -> Global Tape */
@@ -1911,7 +2067,7 @@ static void draw_view_tape(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) 
             {"BIT", "SR",  "DRV", "MIX"},
             {"MIX", "TIM", "FB",  "TON"}
         };
-        if (!T.fx_placing && !T.has_selection) g.text_center(120, 266, FX_TITLES[afx->type % TFX_COUNT], FX_COLS[afx->type % TFX_COUNT], 1);
+        if (!T.fx_placing && !T.has_selection && !T.clipboard_has) g.text_center(120, 266, FX_TITLES[afx->type % TFX_COUNT], FX_COLS[afx->type % TFX_COUNT], 1);
         /* Show real musical units for SPEED / VOL / FILT / SPACE! */
         Canvas::fmt_pct(afx->p[0], b0, sizeof(b0));
         Canvas::fmt_pct(afx->p[1], b1, sizeof(b1));
@@ -1953,7 +2109,7 @@ static void draw_view_tape(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) 
         g.draw_knob_min(2, FX_L[afx->type][2], b2, col::ENC_WHITE);
         g.draw_knob_min(3, FX_L[afx->type][3], b3, col::ENC_CORAL);
     } else if (ac && !T.recording) {
-        if (!T.fx_placing && !T.has_selection) g.text_center(120, 266, ac->reverse ? "CLIP REV" : "CLIP", col::AMBER, 1);
+        if (!T.fx_placing && !T.has_selection && !T.clipboard_has) g.text_center(120, 266, ac->reverse ? "CLIP REV" : "CLIP", col::AMBER, 1);
         Canvas::fmt_int((int32_t)(ac->speed * 100.0f + 0.5f), b0, sizeof(b0));
         int l0 = 0; while (b0[l0]) l0++; if (l0 < 8) { b0[l0++] = '%'; b0[l0] = '\0'; }
         Canvas::fmt_int((int32_t)(ac->gain * 100.0f + 0.5f), b1, sizeof(b1));
@@ -1975,7 +2131,7 @@ static void draw_view_tape(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) 
         g.draw_knob_min(0, "SPD",  b0,   col::ENC_BLUE);
         g.draw_knob_min(1, "VOL",  b1,   col::ENC_MINT);
         g.draw_knob_min(2, "POS",  tstr, col::ENC_WHITE);
-        g.draw_knob_min(3, "LOOP", T.loop_enabled ? "ON" : "OFF", col::ENC_CORAL);
+        g.draw_knob_min(3, "LOOP", LP_KNOB[eff_loop % LOOP_COUNT], col::ENC_CORAL);
     }
 }
 

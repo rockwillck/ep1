@@ -959,15 +959,19 @@ python platform/desktop/build_sim.py</code></pre>
             </tr>
             <tr>
               <th scope="row"><kbd>Y</kbd> (empty clipboard)</th>
-              <td>Cycles snap mode: <code>OFF</code> → <code>BEAT</code> → <code>BAR</code> → <code>CLIP</code>.</td>
+              <td>Cycles snap mode: <code>OFF</code> → <code>BEAT</code> → <code>BAR</code> → <code>CLIP</code>. When enabled, both recording/edit points and loop ends snap to the selected grid.</td>
             </tr>
             <tr>
               <th scope="row">Hold <kbd>FN</kbd> + turn <kbd>TYPE</kbd></th>
-              <td>Highlights a time range on the selected track(s). Press <kbd>X</kbd> to copy it, scrub to a new spot, then press <kbd>Y</kbd> to paste.</td>
+              <td>Highlights a time range on the selected track(s). Press <kbd>X</kbd> to copy (lifts a copy into the bar above while keeping the original) or <kbd>Y</kbd> to cut (lifts the segment off the track into the bar). Scrub to where you want it—the bar stays aligned to the playhead—and press <kbd>Y</kbd> to drop it in place.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>FN</kbd> + <kbd>CLR</kbd> over a clip</th>
+              <td>Cuts (lifts) that whole clip off the track into the top bar. Press <kbd>Y</kbd> anywhere to drop it.</td>
             </tr>
             <tr>
               <th scope="row">Double-tap <kbd>FN</kbd> over a clip</th>
-              <td>First double-tap selects and copies that whole clip. Double-tap <kbd>FN</kbd> again over any clip to paste it flush against the end of that clip.</td>
+              <td>First double-tap copies that whole clip into the lifted bar. Double-tap <kbd>FN</kbd> again over any clip to drop it flush against the end of that clip.</td>
             </tr>
             <tr>
               <th scope="row"><kbd>FN</kbd> + <kbd>X</kbd> / <kbd>FN</kbd> + <kbd>Y</kbd></th>
@@ -1014,7 +1018,7 @@ python platform/desktop/build_sim.py</code></pre>
             </tr>
             <tr>
               <th scope="row"><kbd class="k-a">A</kbd> <kbd class="k-b">B</kbd> <kbd class="k-c">C</kbd> <kbd class="k-d">D</kbd> on empty tape</th>
-              <td>Tape speed (-400% to +400%), selected track volume (0–200%), scrub position, loop toggle (loops from <code>0.0</code> to the last recorded audio).</td>
+              <td>Tape speed (-400% to +400%), selected track volume (0–200%), scrub position, loop mode: <code>OFF</code>, <code>ALL</code> (0.0 to last clip), <code>SNGL</code> (independent per-track playheads looping each track on its own length), or <code>1</code>–<code>4</code> (all tracks loop on track 1, 2, 3, or 4's start-to-end span). Tap <kbd>LOOP</kbd> while on Tape to cycle loop modes anytime.</td>
             </tr>
           </tbody>
         </table>
