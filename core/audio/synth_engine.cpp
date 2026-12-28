@@ -137,7 +137,8 @@ void SampleBuffer::generate_demo_drum_loop() {
     rebuild_peaks();
 }
 
-/* Iconic 1980s LinnDrum / TR-707 Synthwave Kit (Blinding Lights style) with baked-in Gated-Reverb Snare!
+/* Iconic 1980s LinnDrum / TR-707 Synthwave Kit (Blinding Lights style) with REAL Schroeder Gated-Reverb Snare,
+ * SVF-sculpted punchy kick, crisp 8 kHz high-passed hats (zero chiptune metallic buzz!), & warm bandpass clap!
  * 16 crisp 0.25s slices (C3..D#4, and GM C2..B2):
  *   0(C3):Linn Kick, 1(C#3):Rimshot, 2(D3):Gated Snare, 3(D#3):80s Clap, 4(E3):Dry Snare,
  *   5(F3):Low Tom, 6(F#3):Closed Hat, 7(G3):Mid Tom, 8(G#3):Accent Hat, 9(A3):High Tom,
@@ -148,175 +149,195 @@ void SampleBuffer::generate_80s_linn_kit() {
     const uint32_t slice_len = total / 16u; /* 12,000 samples = 0.250s per slice */
     dsp::Rng r;
 
+    /* Static mini-Schroeder room comb buffers (in .far DDR2, zero stack!) for real 80s gated room ambience */
+    static float rc1[389], rc2[521], rc3[677], rc4[829];
+
     for (uint32_t sl = 0; sl < 16u; sl++) {
-        float ph0 = 0.0f, ph1 = 0.0f, ph2 = 0.0f, ph3 = 0.0f, ph4 = 0.0f, ph5 = 0.0f;
-        float prev_n = 0.0f;
-        float lp_n   = 0.0f;
-        float lp2_n  = 0.0f;
+        float ph0 = 0.0f, ph1 = 0.0f, ph2 = 0.0f, ph3 = 0.0f;
+        dsp::SvfFilter svf_a, svf_b;
+        svf_a.reset();
+        svf_b.reset();
+
+        if (sl == 0) {
+            svf_a.set_params_norm(0.58f, 0.10f); /* Warm 1.3 kHz LP beater thump */
+        } else if (sl == 1) {
+            svf_a.set_params_norm(0.56f, 0.32f); /* Woody 1.2 kHz rimshot bandpass */
+        } else if (sl == 2 || sl == 4 || sl == 14) {
+            svf_a.set_params_norm(0.64f, 0.16f); /* Crisp 1.8 kHz snare-wire bandpass */
+            svf_b.set_params_norm(0.76f, 0.08f); /* Airy 3.8 kHz top snare crack HP */
+            memset(rc1, 0, sizeof(rc1)); memset(rc2, 0, sizeof(rc2));
+            memset(rc3, 0, sizeof(rc3)); memset(rc4, 0, sizeof(rc4));
+        } else if (sl == 3) {
+            svf_a.set_params_norm(0.57f, 0.30f); /* Authentic 1.25 kHz 80s handclap bandpass */
+            memset(rc1, 0, sizeof(rc1)); memset(rc2, 0, sizeof(rc2));
+            memset(rc3, 0, sizeof(rc3)); memset(rc4, 0, sizeof(rc4));
+        } else if (sl == 5 || sl == 7 || sl == 9) {
+            svf_a.set_params_norm(0.52f, 0.14f); /* Warm tom slap LP */
+            memset(rc1, 0, sizeof(rc1)); memset(rc2, 0, sizeof(rc2));
+            memset(rc3, 0, sizeof(rc3)); memset(rc4, 0, sizeof(rc4));
+        } else if (sl == 6 || sl == 8 || sl == 10) {
+            svf_a.set_params_norm(0.89f, 0.10f); /* Silky 8.2 kHz HP -> zero papery mud or Atari beep! */
+            svf_b.set_params_norm(0.96f, 0.05f); /* Gentle 12.8 kHz air ceiling LP */
+        } else if (sl == 11) {
+            svf_a.set_params_norm(0.54f, 0.36f); /* Classic 1.0 kHz warm cowbell bandpass */
+        } else if (sl == 12) {
+            svf_a.set_params_norm(0.84f, 0.12f); /* Shimmering 6.0 kHz crash cymbal HP */
+        } else if (sl == 15) {
+            svf_a.set_params_norm(0.62f, 0.18f); /* Warm 1.6 kHz Juno chord stab LP */
+        }
+
+        int i1 = 0, i2 = 0, i3 = 0, i4 = 0;
+        float rlp1 = 0.0f, rlp2 = 0.0f, rlp3 = 0.0f, rlp4 = 0.0f;
+        auto step_room = [&](float inp, float fb, float damp) -> float {
+            float c1 = rc1[i1]; rlp1 += damp * (c1 - rlp1); rc1[i1] = inp + rlp1 * fb; if (++i1 >= 389) i1 = 0;
+            float c2 = rc2[i2]; rlp2 += damp * (c2 - rlp2); rc2[i2] = inp + rlp2 * fb; if (++i2 >= 521) i2 = 0;
+            float c3 = rc3[i3]; rlp3 += damp * (c3 - rlp3); rc3[i3] = inp + rlp3 * fb; if (++i3 >= 677) i3 = 0;
+            float c4 = rc4[i4]; rlp4 += damp * (c4 - rlp4); rc4[i4] = inp + rlp4 * fb; if (++i4 >= 829) i4 = 0;
+            return (c1 + c2 + c3 + c4) * 0.42f;
+        };
 
         for (uint32_t t = 0; t < slice_len; t++) {
             const float tf = (float)t * dsp::INV_SR;
             const float wn = r.next_bipolar();
-            const float hp_n = wn - prev_n;
-            prev_n = wn;
-            lp_n  += 0.36f * (hp_n - lp_n);   /* Bright airy snare/plate band */
-            lp2_n += 0.18f * (wn   - lp2_n);  /* Warm woody low-mid noise */
-
             float out = 0.0f;
 
             switch (sl) {
                 case 0: {
-                    /* C3: Punchy LinnDrum mid-thump kick (tight for 171 BPM!) */
-                    float hz = 52.0f + 135.0f * expf(-tf * 46.0f);
+                    /* C3: Fat Studio 80s LinnDrum / DMX Kick (deep 49 Hz sub chest + warm woody beater!) */
+                    float hz = 49.0f + 98.0f * expf(-tf * 54.0f) + 45.0f * expf(-tf * 180.0f);
                     ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
-                    ph1 += 175.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
-                    float body  = dsp::fast_sin01(ph0) * expf(-tf * 14.5f);
-                    float punch = dsp::fast_sin01(ph1) * expf(-tf * 65.0f) * 0.38f;
-                    float click = (hp_n * 0.5f + wn * 0.5f) * expf(-tf * 240.0f) * 0.45f;
-                    out = dsp::fast_tanh((body + punch + click) * 1.95f) * 0.94f;
+                    float sub    = dsp::fast_sin01(ph0) * expf(-tf * 11.2f);
+                    float beater = svf_a.process(wn * expf(-tf * 260.0f), 0) * 1.45f;
+                    float atk_env = (tf < 0.0012f) ? (tf * (1.0f / 0.0012f)) : 1.0f;
+                    out = dsp::fast_tanh((sub * 1.15f + beater * 0.65f) * 1.55f) * atk_env * 0.96f;
                     break;
                 }
                 case 1: {
-                    /* C#3: Crisp 80s LinnDrum sidestick / rimshot */
-                    ph0 += 435.0f  * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
-                    ph1 += 1720.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
-                    float wood = (dsp::fast_sin01(ph0) * 0.55f + dsp::fast_sin01(ph1) * 0.45f) * expf(-tf * 72.0f);
-                    float tick = lp_n * expf(-tf * 180.0f) * 0.60f;
-                    out = dsp::fast_tanh((wood + tick) * 1.6f) * 0.88f;
+                    /* C#3: Warm Woody 80s LinnDrum Rimshot / Sidestick */
+                    ph0 += 390.0f * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += 1180.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    float wood = (dsp::fast_sin01(ph0) * 0.55f + dsp::fast_sin01(ph1) * 0.45f) * expf(-tf * 68.0f);
+                    float tick = svf_a.process(wn * expf(-tf * 160.0f), 2) * 1.2f;
+                    out = dsp::fast_tanh((wood + tick) * 1.5f) * 0.86f;
                     break;
                 }
                 case 2: {
-                    /* D3: Iconic Blinding Lights 80s GATED-REVERB SNARE! */
-                    float hz = 172.0f + 78.0f * expf(-tf * 65.0f);
+                    /* D3: REAL 80s Studio Gated-Reverb Snare (acoustic shell + bandpass wires + Schroeder room + hard gate!) */
+                    float hz = 152.0f + 68.0f * expf(-tf * 58.0f);
                     ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
-                    ph1 += 348.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
-                    ph2 += 910.0f * dsp::INV_SR; if (ph2 >= 1.0f) ph2 -= 1.0f;
-                    ph3 += 1460.0f * dsp::INV_SR; if (ph3 >= 1.0f) ph3 -= 1.0f;
+                    ph1 += (hz * 1.62f) * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
 
-                    float body  = (dsp::fast_sin01(ph0) * 0.72f + dsp::fast_sin01(ph1) * 0.28f) * expf(-tf * 26.0f);
-                    float crack = (wn * 0.6f + hp_n * 0.4f) * expf(-tf * 110.0f) * 0.85f;
-                    float wires = lp_n * expf(-tf * 19.0f) * 0.60f;
+                    float shell = (dsp::fast_sin01(ph0) * 0.78f + dsp::fast_sin01(ph1) * 0.22f) * expf(-tf * 21.0f);
+                    float bp_w  = svf_a.process(wn, 2);
+                    float hi_w  = svf_b.process(wn, 1);
+                    float wires = (bp_w * 0.85f + hi_w * 0.24f) * expf(-tf * 16.5f);
+                    float crack = (bp_w * 0.75f + hi_w * 0.35f) * expf(-tf * 120.0f) * 0.90f;
+                    float dry   = shell * 0.95f + wires * 0.72f + crack;
 
-                    /* Nonlinear 80s AMS/Plate Gated Reverb: dense bright burst held 12..155 ms, SLAMMED SHUT 155..186 ms! */
-                    float gate = 0.0f;
-                    if (tf < 0.012f) {
-                        gate = tf * (1.0f / 0.012f);
-                    } else if (tf < 0.155f) {
-                        gate = 1.0f - (tf - 0.012f) * 1.15f;
-                    } else if (tf < 0.186f) {
-                        float u = (tf - 0.155f) * (1.0f / 0.031f);
-                        float inv = 1.0f - u;
-                        gate = 0.835f * inv * inv * inv;
+                    /* Feed real snare impulse into warm 4-comb Schroeder room (damped warm so zero static hiss!) */
+                    float room_raw = step_room(dry * 0.95f, 0.92f, 0.30f);
+                    float gate = 1.0f;
+                    if (tf > 0.142f) {
+                        if (tf < 0.176f) {
+                            float u = (tf - 0.142f) * (1.0f / 0.034f);
+                            float inv = 1.0f - u;
+                            gate = inv * inv * inv; /* Classic abrupt SSL/AMS 80s noise-gate chop on full snare bus! */
+                        } else {
+                            gate = 0.0f;
+                        }
                     }
-                    float er = 0.0f;
-                    static const float ER_MS[5] = {0.006f, 0.013f, 0.021f, 0.031f, 0.043f};
-                    for (int e = 0; e < 5; e++) {
-                        float dt = tf - ER_MS[e];
-                        if (dt >= 0.0f && dt < 0.010f) er += expf(-dt * 260.0f) * 0.22f;
-                    }
-                    float plate_tex = lp_n * 0.78f + lp2_n * 0.34f +
-                                      (dsp::fast_sin01(ph2) * 0.08f + dsp::fast_sin01(ph3) * 0.06f) * wn;
-                    float gated_rev = plate_tex * (0.64f + er) * gate;
-
-                    out = dsp::fast_tanh((body * 0.85f + crack + wires * 0.55f + gated_rev * 0.92f) * 1.38f) * 0.95f;
+                    out = dsp::fast_tanh((dry * 0.88f + room_raw * 1.10f) * 1.38f) * gate * 0.95f;
                     break;
                 }
                 case 3: {
-                    /* D#3: Classic 80s staggered 4-flam Linn/TR handclap + tight gated splash */
+                    /* D#3: Authentic 80s LinnDrum / TR-707 Bandpass Handclap + Tight Room */
                     float env = 0.0f;
-                    static const float FLAM[4] = {0.0f, 0.010f, 0.020f, 0.031f};
+                    static const float FLAM[4] = {0.0f, 0.011f, 0.021f, 0.032f};
                     for (int f = 0; f < 4; f++) {
                         float dt = tf - FLAM[f];
-                        if (dt >= 0.0f) {
-                            env += expf(-dt * (f < 3 ? 165.0f : 22.0f)) * (f < 3 ? 0.65f : 0.95f);
-                        }
+                        if (dt >= 0.0f) env += expf(-dt * (f < 3 ? 175.0f : 26.0f)) * (f < 3 ? 0.72f : 0.92f);
                     }
-                    float gate = (tf < 0.145f) ? 1.0f : ((tf < 0.175f) ? (1.0f - (tf - 0.145f) * 33.3f) : 0.0f);
+                    float clp = svf_a.process(wn * env, 2) * 1.9f;
+                    float rm  = step_room(clp * 0.55f, 0.78f, 0.35f);
+                    float gate = (tf < 0.135f) ? 1.0f : ((tf < 0.165f) ? (1.0f - (tf - 0.135f) * 33.3f) : 0.0f);
                     if (gate < 0.0f) gate = 0.0f;
-                    out = dsp::fast_tanh((lp_n * 0.85f + lp2_n * 0.25f) * env * gate * 1.45f) * 0.88f;
+                    out = dsp::fast_tanh((clp * 0.90f + rm * 0.55f * gate) * 1.25f) * 0.88f;
                     break;
                 }
                 case 4: {
-                    /* E3: Tight dry LinnDrum snare (ghost notes / crisp fills) */
-                    float hz = 185.0f + 70.0f * expf(-tf * 75.0f);
+                    /* E3: Tight Dry LinnDrum Acoustic Snare */
+                    float hz = 165.0f + 65.0f * expf(-tf * 68.0f);
                     ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
-                    float body = dsp::fast_sin01(ph0) * expf(-tf * 30.0f);
-                    float wire = lp_n * expf(-tf * 26.0f);
-                    out = dsp::fast_tanh((body * 0.70f + wire * 0.80f) * 1.45f) * 0.90f;
+                    float shell = dsp::fast_sin01(ph0) * expf(-tf * 26.0f);
+                    float wires = (svf_a.process(wn, 2) * 0.85f + svf_b.process(wn, 1) * 0.22f) * expf(-tf * 22.0f);
+                    out = dsp::fast_tanh((shell * 0.85f + wires * 0.80f) * 1.35f) * 0.92f;
                     break;
                 }
                 case 5:
                 case 7:
                 case 9: {
-                    /* F3 / G3 / A3: 80s Simmons/Linn Gated Low, Mid, High Toms */
-                    float f_end = (sl == 5) ? 68.0f : ((sl == 7) ? 98.0f : 142.0f);
-                    float f_add = (sl == 5) ? 72.0f : ((sl == 7) ? 96.0f : 128.0f);
-                    float hz = f_end + f_add * expf(-tf * 32.0f);
+                    /* F3 / G3 / A3: Warm 80s Gated Low, Mid, High Acoustic Toms */
+                    float f_end = (sl == 5) ? 68.0f : ((sl == 7) ? 98.0f : 138.0f);
+                    float f_add = (sl == 5) ? 62.0f : ((sl == 7) ? 84.0f : 112.0f);
+                    float hz = f_end + f_add * expf(-tf * 36.0f);
                     ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
-                    float body = dsp::fast_sin01(ph0) * expf(-tf * 10.5f);
-                    float slap = lp_n * expf(-tf * 140.0f) * 0.45f;
-                    float gate = (tf < 0.175f) ? 1.0f : ((tf < 0.215f) ? (1.0f - (tf - 0.175f) * 25.0f) : 0.0f);
+                    float body = dsp::fast_sin01(ph0) * expf(-tf * 11.5f);
+                    float slap = svf_a.process(wn * expf(-tf * 170.0f), 0) * 0.65f;
+                    float dry  = body * 0.95f + slap;
+                    float rm   = step_room(dry * 0.55f, 0.80f, 0.28f);
+                    float gate = (tf < 0.175f) ? 1.0f : ((tf < 0.210f) ? (1.0f - (tf - 0.175f) * 28.6f) : 0.0f);
                     if (gate < 0.0f) gate = 0.0f;
-                    float room = lp2_n * 0.28f * gate * (tf > 0.008f ? 1.0f : tf * 125.0f);
-                    out = dsp::fast_tanh((body * 0.90f + slap + room) * 1.45f) * 0.90f;
+                    out = dsp::fast_tanh((dry * 0.90f + rm * 0.45f * gate) * 1.35f) * 0.92f;
                     break;
                 }
                 case 6:
                 case 8:
                 case 10: {
-                    /* F#3 (Closed), G#3 (Accent), A#3 (Open): Crisp 6-osc Metallic LinnDrum Hi-Hats! */
-                    static const float HAT_HZ[6] = {3140.0f, 4390.0f, 5210.0f, 6480.0f, 7830.0f, 9620.0f};
-                    ph0 += HAT_HZ[0] * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
-                    ph1 += HAT_HZ[1] * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
-                    ph2 += HAT_HZ[2] * dsp::INV_SR; if (ph2 >= 1.0f) ph2 -= 1.0f;
-                    ph3 += HAT_HZ[3] * dsp::INV_SR; if (ph3 >= 1.0f) ph3 -= 1.0f;
-                    ph4 += HAT_HZ[4] * dsp::INV_SR; if (ph4 >= 1.0f) ph4 -= 1.0f;
-                    ph5 += HAT_HZ[5] * dsp::INV_SR; if (ph5 >= 1.0f) ph5 -= 1.0f;
-                    float m = ((ph0 < 0.5f ? 1.0f : -1.0f) + (ph1 < 0.5f ? 1.0f : -1.0f) +
-                               (ph2 < 0.5f ? 1.0f : -1.0f) + (ph3 < 0.5f ? 1.0f : -1.0f) +
-                               (ph4 < 0.5f ? 1.0f : -1.0f) + (ph5 < 0.5f ? 1.0f : -1.0f)) * (1.0f / 6.0f);
-                    float dec = (sl == 6) ? 62.0f : ((sl == 8) ? 32.0f : 11.5f);
-                    float amp = (sl == 6) ? 0.72f : ((sl == 8) ? 0.80f : 0.78f);
-                    float sizzle = hp_n * 0.58f + m * 0.42f;
-                    out = sizzle * expf(-tf * dec) * amp;
+                    /* F#3 (Closed), G#3 (Accent), A#3 (Open): Silky Studio TR-707/LinnDrum High-Passed Hi-Hats! */
+                    ph0 += 6820.0f * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += 9170.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    float shimmer = (dsp::fast_sin01(ph0) + dsp::fast_sin01(ph1)) * 0.07f;
+                    float hi = svf_b.process(svf_a.process(wn + shimmer, 1), 0);
+                    float dec = (sl == 6) ? 74.0f : ((sl == 8) ? 36.0f : 12.5f);
+                    float amp = (sl == 6) ? 0.68f : ((sl == 8) ? 0.78f : 0.76f);
+                    float atk = (tf < 0.0008f) ? (tf * 1250.0f) : 1.0f;
+                    out = hi * expf(-tf * dec) * atk * amp;
                     break;
                 }
                 case 11: {
-                    /* B3: Classic 80s Analog Cowbell (545 Hz + 815 Hz clipped metallic pair) */
+                    /* B3: Warm Bandpass-Filtered 80s Analog Cowbell */
                     ph0 += 545.0f * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
                     ph1 += 815.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
                     float sq = ((ph0 < 0.5f ? 1.0f : -1.0f) + (ph1 < 0.5f ? 1.0f : -1.0f)) * 0.5f;
-                    float env = expf(-tf * 17.0f) * 0.75f + expf(-tf * 85.0f) * 0.45f;
-                    out = dsp::fast_tanh(sq * 1.4f) * env * 0.62f;
+                    float env = expf(-tf * 18.0f) * 0.72f + expf(-tf * 90.0f) * 0.40f;
+                    out = svf_a.process(sq * env, 2) * 1.15f;
                     break;
                 }
                 case 12: {
-                    /* C4: Bright 80s Crash Cymbal burst */
-                    ph0 += 2760.0f * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
-                    ph1 += 4110.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
-                    ph2 += 6230.0f * dsp::INV_SR; if (ph2 >= 1.0f) ph2 -= 1.0f;
-                    ph3 += 8490.0f * dsp::INV_SR; if (ph3 >= 1.0f) ph3 -= 1.0f;
-                    float m = (dsp::fast_sin01(ph0) + dsp::fast_sin01(ph1) +
-                               dsp::fast_sin01(ph2) + dsp::fast_sin01(ph3)) * 0.25f;
-                    out = (hp_n * 0.55f + m * 0.45f) * expf(-tf * 6.5f) * 0.78f;
+                    /* C4: Bright Shimmering 80s Crash Cymbal */
+                    ph0 += 5120.0f * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
+                    ph1 += 7430.0f * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
+                    float m = (dsp::fast_sin01(ph0) + dsp::fast_sin01(ph1)) * 0.12f;
+                    out = svf_a.process(wn + m, 1) * expf(-tf * 6.8f) * 0.74f;
                     break;
                 }
                 case 13: {
                     /* C#4: Deep Synthwave 808 Sub-Kick */
-                    float hz = 43.0f + 95.0f * expf(-tf * 32.0f);
+                    float hz = 44.0f + 85.0f * expf(-tf * 36.0f);
                     ph0 += hz * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
-                    out = dsp::fast_tanh(dsp::fast_sin01(ph0) * 1.8f) * expf(-tf * 8.5f) * 0.94f;
+                    out = dsp::fast_tanh(dsp::fast_sin01(ph0) * 1.65f) * expf(-tf * 8.5f) * 0.94f;
                     break;
                 }
                 case 14: {
-                    /* D4: Reverse Gated Snare Swell (0..225 ms riser into hard slam!) */
-                    float u = tf * (1.0f / 0.225f);
+                    /* D4: Reverse Gated Snare Swell */
+                    float u = tf * (1.0f / 0.220f);
                     float env = (u < 1.0f) ? (u * u * u) : 0.0f;
-                    out = dsp::fast_tanh((lp_n * 0.75f + lp2_n * 0.35f) * env * 1.6f) * 0.88f;
+                    float sw = svf_a.process(wn, 2) * 0.9f + svf_b.process(wn, 1) * 0.22f;
+                    out = dsp::fast_tanh(sw * env * 1.55f) * 0.85f;
                     break;
                 }
                 case 15: {
-                    /* D#4: Punchy F-Minor 80s Juno Brass Stab (F3 + Ab3 + C4 + F4) */
+                    /* D#4: Warm Filtered F-Minor Juno Brass Chord Stab (F3 + Ab3 + C4 + F4) */
                     static const float FM_HZ[4] = {174.61f, 207.65f, 261.63f, 349.23f};
                     ph0 += FM_HZ[0] * dsp::INV_SR; if (ph0 >= 1.0f) ph0 -= 1.0f;
                     ph1 += FM_HZ[1] * dsp::INV_SR; if (ph1 >= 1.0f) ph1 -= 1.0f;
@@ -324,8 +345,8 @@ void SampleBuffer::generate_80s_linn_kit() {
                     ph3 += FM_HZ[3] * dsp::INV_SR; if (ph3 >= 1.0f) ph3 -= 1.0f;
                     float saw = ((2.0f * ph0 - 1.0f) + (2.0f * ph1 - 1.0f) +
                                  (2.0f * ph2 - 1.0f) + (2.0f * ph3 - 1.0f)) * 0.25f;
-                    float atk = (tf < 0.004f) ? (tf * 250.0f) : 1.0f;
-                    out = dsp::fast_tanh(saw * 1.6f) * atk * expf(-tf * 8.0f) * 0.85f;
+                    float atk = (tf < 0.005f) ? (tf * 200.0f) : 1.0f;
+                    out = svf_a.process(saw, 0) * atk * expf(-tf * 7.5f) * 1.15f;
                     break;
                 }
                 default: break;
@@ -461,9 +482,13 @@ void SoundEngine::note_on(uint8_t midi_note, uint8_t velocity) {
     vc.age    = ++voice_age_;
     vc.amp_env.trigger();
     vc.mod_env.trigger();
-    /* Only hard-reset SVF state on silent/idle voices so voice-stealing never clicks! */
+    /* Only hard-reset SVF & seed free-running analog VCO phases on silent/idle voices! */
     if (!was_active) {
         vc.filt.reset();
+        float p0 = 0.5f + 0.5f * rng_.next_bipolar();
+        vc.phase[0] = p0;
+        vc.phase[1] = (p0 + 0.37f >= 1.0f) ? (p0 - 0.63f) : (p0 + 0.37f);
+        vc.phase[2] = (p0 + 0.71f >= 1.0f) ? (p0 - 0.29f) : (p0 + 0.71f);
     }
     vc.drift_phase = (float)(pick * 137 % 100) * 0.01f;
 

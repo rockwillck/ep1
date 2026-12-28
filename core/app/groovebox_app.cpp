@@ -185,46 +185,46 @@ static void populate_factory_patch(PatchSlotMeta& pm, int f_idx) {
         pm.eq.delay_mix  = 0.0f;
         pm.eq.reverb_mix = 0.0f;
     } else if (f_idx == 8) {
-        /* BLINDING LEAD: 80s Juno-106 / Prophet-5 detuned sawtooth brass lead (171 BPM Blinding Lights!) */
-        pm.patch.layers[0].shape = WAVE_SAW;    pm.patch.layers[0].level = 0.90f; pm.patch.layers[0].octave = 0;  pm.patch.layers[0].detune = -10.0f;
-        pm.patch.layers[1].shape = WAVE_SAW;    pm.patch.layers[1].level = 0.88f; pm.patch.layers[1].octave = 0;  pm.patch.layers[1].detune = +10.0f;
-        pm.patch.layers[2].shape = WAVE_SQUARE; pm.patch.layers[2].level = 0.34f; pm.patch.layers[2].octave = -1; pm.patch.layers[2].detune = +3.0f; pm.patch.layers[2].pw_morph = 0.44f;
-        pm.patch.drift = 0.28f;
-        pm.patch.amp_env.attack  = 0.003f; pm.patch.amp_env.decay = 0.36f; pm.patch.amp_env.sustain = 0.78f; pm.patch.amp_env.release = 0.32f;
-        pm.patch.mod_env.attack  = 0.002f; pm.patch.mod_env.decay = 0.34f; pm.patch.mod_env.sustain = 0.28f; pm.patch.mod_env.release = 0.26f;
+        /* BLINDING LEAD: Warm lush 80s Jupiter-8 / Juno-106 chorused Saw+Pulse brass lead (4th octave sweet spot!) */
+        pm.patch.layers[0].shape = WAVE_SAW;    pm.patch.layers[0].level = 0.88f; pm.patch.layers[0].octave = 0; pm.patch.layers[0].detune = -14.0f;
+        pm.patch.layers[1].shape = WAVE_SQUARE; pm.patch.layers[1].level = 0.72f; pm.patch.layers[1].octave = 0; pm.patch.layers[1].detune = +14.0f; pm.patch.layers[1].pw_morph = 0.34f;
+        pm.patch.layers[2].shape = WAVE_SAW;    pm.patch.layers[2].level = 0.36f; pm.patch.layers[2].octave = 1; pm.patch.layers[2].detune = +4.0f;
+        pm.patch.drift = 0.32f;
+        pm.patch.amp_env.attack  = 0.008f; pm.patch.amp_env.decay = 0.45f; pm.patch.amp_env.sustain = 0.82f; pm.patch.amp_env.release = 0.38f;
+        pm.patch.mod_env.attack  = 0.006f; pm.patch.mod_env.decay = 0.28f; pm.patch.mod_env.sustain = 0.34f; pm.patch.mod_env.release = 0.30f;
         pm.patch.mod_env_target  = MOD_CUTOFF;
-        pm.patch.mod_env_depth   = 0.45f;
-        pm.patch.lfo.shape  = LFO_SINE; pm.patch.lfo.target = MOD_PITCH; pm.patch.lfo.rate = 4.6f; pm.patch.lfo.depth = 0.015f;
-        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.54f; pm.patch.filter.res = 0.24f; pm.patch.filter.drive = 0.32f; pm.patch.filter.keytrack = 0.45f;
-        pm.patch.master_gain     = 0.86f;
-        pm.eq.eq_low_db  = 1.5f;  pm.eq.eq_mid_db = 2.5f; pm.eq.eq_high_db = 3.5f; pm.eq.eq_mid_hz = 1700.0f;
-        pm.eq.tape_sat   = 0.36f;
-        pm.eq.delay_mix  = 0.16f; pm.eq.delay_time = 0.175f; pm.eq.delay_fb = 0.28f; /* 1/8 note @ 171 BPM! */
-        pm.eq.reverb_mix = 0.34f; pm.eq.reverb_size = 0.62f;
-    } else if (f_idx == 9) {
-        /* 80S SYNTH BASS: Driving Juno/Prophet octave sawtooth + sub bassline (Blinding Lights!) */
-        pm.patch.layers[0].shape = WAVE_SAW; pm.patch.layers[0].level = 0.92f; pm.patch.layers[0].octave = -1; pm.patch.layers[0].detune = -6.0f;
-        pm.patch.layers[1].shape = WAVE_SAW; pm.patch.layers[1].level = 0.78f; pm.patch.layers[1].octave = 0;  pm.patch.layers[1].detune = +6.0f;
-        pm.patch.layers[2].shape = WAVE_SUB; pm.patch.layers[2].level = 0.75f; pm.patch.layers[2].octave = -1; pm.patch.layers[2].detune = 0.0f;
-        pm.patch.drift = 0.14f;
-        pm.patch.amp_env.attack  = 0.002f; pm.patch.amp_env.decay = 0.22f; pm.patch.amp_env.sustain = 0.60f; pm.patch.amp_env.release = 0.13f;
-        pm.patch.mod_env.attack  = 0.002f; pm.patch.mod_env.decay = 0.16f; pm.patch.mod_env.sustain = 0.08f; pm.patch.mod_env.release = 0.12f;
-        pm.patch.mod_env_target  = MOD_CUTOFF;
-        pm.patch.mod_env_depth   = 0.50f;
-        pm.patch.lfo.depth       = 0.0f;
-        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.34f; pm.patch.filter.res = 0.28f; pm.patch.filter.drive = 0.44f; pm.patch.filter.keytrack = 0.25f;
+        pm.patch.mod_env_depth   = 0.36f;
+        pm.patch.lfo.shape  = LFO_SINE; pm.patch.lfo.target = MOD_PITCH; pm.patch.lfo.rate = 5.2f; pm.patch.lfo.depth = 0.018f;
+        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.44f; pm.patch.filter.res = 0.16f; pm.patch.filter.drive = 0.24f; pm.patch.filter.keytrack = 0.55f;
         pm.patch.master_gain     = 0.88f;
-        pm.eq.eq_low_db  = 4.0f;  pm.eq.eq_mid_db = 0.5f; pm.eq.eq_high_db = 1.5f; pm.eq.eq_mid_hz = 950.0f;
-        pm.eq.tape_sat   = 0.42f;
+        pm.eq.eq_low_db  = 2.0f;  pm.eq.eq_mid_db = -0.5f; pm.eq.eq_high_db = 1.5f; pm.eq.eq_mid_hz = 1400.0f;
+        pm.eq.tape_sat   = 0.28f;
+        pm.eq.delay_mix  = 0.20f; pm.eq.delay_time = 0.175f; pm.eq.delay_fb = 0.32f; /* 1/8 note @ 171 BPM! */
+        pm.eq.reverb_mix = 0.44f; pm.eq.reverb_size = 0.70f;
+    } else if (f_idx == 9) {
+        /* 80S SYNTH BASS: Deep warm driving Moog Minimoog analog octave-low saw + sub bass! */
+        pm.patch.layers[0].shape = WAVE_SAW; pm.patch.layers[0].level = 0.92f; pm.patch.layers[0].octave = -1; pm.patch.layers[0].detune = -7.0f;
+        pm.patch.layers[1].shape = WAVE_SAW; pm.patch.layers[1].level = 0.88f; pm.patch.layers[1].octave = -1; pm.patch.layers[1].detune = +7.0f;
+        pm.patch.layers[2].shape = WAVE_SUB; pm.patch.layers[2].level = 0.82f; pm.patch.layers[2].octave = -1; pm.patch.layers[2].detune = 0.0f;
+        pm.patch.drift = 0.16f;
+        pm.patch.amp_env.attack  = 0.003f; pm.patch.amp_env.decay = 0.20f; pm.patch.amp_env.sustain = 0.65f; pm.patch.amp_env.release = 0.12f;
+        pm.patch.mod_env.attack  = 0.002f; pm.patch.mod_env.decay = 0.14f; pm.patch.mod_env.sustain = 0.06f; pm.patch.mod_env.release = 0.10f;
+        pm.patch.mod_env_target  = MOD_CUTOFF;
+        pm.patch.mod_env_depth   = 0.40f;
+        pm.patch.lfo.depth       = 0.0f;
+        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.22f; pm.patch.filter.res = 0.18f; pm.patch.filter.drive = 0.30f; pm.patch.filter.keytrack = 0.20f;
+        pm.patch.master_gain     = 0.90f;
+        pm.eq.eq_low_db  = 4.5f;  pm.eq.eq_mid_db = -1.5f; pm.eq.eq_high_db = -2.0f; pm.eq.eq_mid_hz = 850.0f;
+        pm.eq.tape_sat   = 0.35f;
         pm.eq.delay_mix  = 0.0f;  pm.eq.reverb_mix = 0.0f;
     } else if (f_idx == 10) {
-        /* 80S LINN KIT: Crisp LinnDrum/TR-707 kit with baked-in gated-reverb snare on D3 (wide-open filter!) */
+        /* 80S LINN KIT: Studio-grade LinnDrum/TR-707 kit with real Schroeder gated-reverb snare on D3! */
         pm.patch.amp_env.attack  = 0.002f; pm.patch.amp_env.decay = 0.40f; pm.patch.amp_env.sustain = 1.0f; pm.patch.amp_env.release = 0.35f;
-        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.96f; pm.patch.filter.res = 0.08f; pm.patch.filter.drive = 0.18f; pm.patch.filter.keytrack = 0.0f;
-        pm.patch.master_gain     = 0.90f;
+        pm.patch.filter.mode     = FILT_LP; pm.patch.filter.cutoff = 0.96f; pm.patch.filter.res = 0.06f; pm.patch.filter.drive = 0.12f; pm.patch.filter.keytrack = 0.0f;
+        pm.patch.master_gain     = 0.92f;
         for (int k = 0; k < NUM_KEYS; k++) pm.patch.sampler_p.slice_gain[k] = 1.0f;
-        pm.eq.eq_low_db  = 2.0f;  pm.eq.eq_mid_db = 0.5f; pm.eq.eq_high_db = 2.5f; pm.eq.eq_mid_hz = 2200.0f;
-        pm.eq.tape_sat   = 0.26f;
+        pm.eq.eq_low_db  = 2.5f;  pm.eq.eq_mid_db = 0.0f; pm.eq.eq_high_db = 1.5f; pm.eq.eq_mid_hz = 2000.0f;
+        pm.eq.tape_sat   = 0.22f;
         pm.eq.delay_mix  = 0.0f;  pm.eq.reverb_mix = 0.0f;
     }
 }
