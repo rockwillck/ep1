@@ -285,38 +285,10 @@
         }
       }
 
-      .demo-meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.45rem 1.1rem;
-        font-family: var(--font-mono);
-        font-size: 0.72rem;
-        letter-spacing: 0.1em;
-        color: var(--dim);
-      }
-
-      .demo-meta-item {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4rem;
-      }
-
-      .demo-figure {
-        display: flex;
-        flex-direction: column;
-        gap: 0.55rem;
+      .demo-frame {
         max-inline-size: 19rem;
         inline-size: 100%;
         justify-self: center;
-      }
-
-      @media (min-width: 48rem) {
-        .demo-figure {
-          justify-self: end;
-        }
-      }
-
-      .demo-frame {
         border: 1px solid color-mix(in oklab, var(--grid) 78%, var(--bg));
         border-radius: 8px;
         corner-shape: squircle;
@@ -330,19 +302,17 @@
         }
       }
 
+      @media (min-width: 48rem) {
+        .demo-frame {
+          justify-self: end;
+        }
+      }
+
       .demo-video {
         inline-size: 100%;
         block-size: auto;
         aspect-ratio: 3 / 4;
         background-color: var(--bg);
-      }
-
-      .demo-caption {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 0.6rem;
-        padding-inline: 0.15rem;
       }
 
       /* Bare minimal filter tabs echoing draw_min_tabs() (zero underlines!) */
@@ -786,35 +756,23 @@
         <p class="intro-copy">
           Drop-in firmware replacement for the <a href="https://sonicware.jp/pages/elz_1-play">Sonicware ELZ_1 Play</a>, turning it into a groovebox with a 4-track tape looper with nondestructive fx modifiers, a full-featured sampler, 3-layer synth, physical string engine, and polyphonic endless sequencer.
         </p>
-        <ul class="demo-meta" aria-label="Demo track layers">
-          <li class="demo-meta-item" data-accent="cyan"><span class="cap-dot" aria-hidden="true"></span>T1 · 80S LINN KIT</li>
-          <li class="demo-meta-item" data-accent="pink"><span class="cap-dot" aria-hidden="true"></span>T2 · 80S SYNTH BASS</li>
-          <li class="demo-meta-item" data-accent="orange"><span class="cap-dot" aria-hidden="true"></span>T3 · VELVET PAD</li>
-          <li class="demo-meta-item" data-accent="violet"><span class="cap-dot" aria-hidden="true"></span>T4 · BLINDING LEAD</li>
-        </ul>
       </div>
 
-      <figure class="demo-figure" data-accent="cyan">
-        <div class="demo-frame">
-          <video
-            class="demo-video"
-            controls
-            playsinline
-            preload="metadata"
-            width="720"
-            height="960"
-            poster="./media/blinding-lights-poster.png"
-            aria-label="Blinding Lights 4-track live loop demo captured directly from EP1 OS firmware"
-          >
-            <source src="./media/blinding-lights-demo.mp4" type="video/mp4">
-            <track src="./media/blinding-lights-demo.vtt" kind="captions" srclang="en" label="Track guide">
-          </video>
-        </div>
-        <figcaption class="demo-caption">
-          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>BLINDING LIGHTS DEMO</span>
-          <span class="cap-hw">171 BPM</span>
-        </figcaption>
-      </figure>
+      <div class="demo-frame">
+        <video
+          class="demo-video"
+          controls
+          playsinline
+          preload="metadata"
+          width="720"
+          height="960"
+          poster="./media/blinding-lights-poster.png"
+          aria-label="Blinding Lights 4-track live loop demo captured directly from EP1 OS firmware"
+        >
+          <source src="./media/blinding-lights-demo.mp4" type="video/mp4">
+          <track src="./media/blinding-lights-demo.vtt" kind="captions" srclang="en" label="Track guide">
+        </video>
+      </div>
     </section>
 
     <nav class="filter-bar" aria-label="Filter interface views">
