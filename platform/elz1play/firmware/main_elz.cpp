@@ -100,8 +100,8 @@ static void lcd_flush_fast() {
 alignas(8) static uint8_t g_app_storage[sizeof(GrooveboxApp)];
 static GrooveboxApp* volatile g_app = nullptr;
 
-/* Solid 125 Hz RGB LED Matrix Row Buffers (750 Hz / 6 rows = 125 Hz, zero flicker!) */
-static volatile uint16_t g_led_masks[6];
+/* 3-Phase Software-PWM RGB LED Matrix Row Buffers (1,440 Hz / 6 rows / 3 phases = 80 Hz true 64-color RGB!) */
+static volatile uint16_t g_led_masks[3][6];
 static volatile uint32_t g_isr_tick_ms_acc = 0;
 static volatile uint32_t g_now_ms = 0;
 static volatile uint32_t g_dsp_cycles_max = 0;
@@ -208,7 +208,9 @@ static void led_matrix_hw_init() {
     GPIO_SET(2)  = 0x00003F00u; /* all rows OFF (active-low) */
     GPIO_OUT_GP5 = 0x0000u;
     GPIO_DIR(2) &= ~0x7FFF3F00u;
-    for (int r = 0; r < 6; r++) g_led_masks[r] = 0u;
+    for (int p = 0; p < 3; p++) {
+        for (int r = 0; r < 6; r++) g_led_masks[p][r] = 0u;
+    }
 }
 
 static inline void led_matrix_hw_off() {
@@ -217,53 +219,67 @@ static inline void led_matrix_hw_off() {
 }
 
 static void push_leds_to_matrix(const LedState& leds, bool mute_active) {
-    uint16_t m[6];
-    for (int r = 0; r < 6; r++) m[r] = 0u;
+    uint16_t m[3][6];
+    for (int p = 0; p < 3; p++) {
+        for (int r = 0; r < 6; r++) m[p][r] = 0u;
+    }
 
+    static const uint8_t PWM_THR[3] = {3u, 8u, 13u};
     auto set_idx = [&](uint8_t idx, LedRgb c) {
         if (idx >= 30u) return;
         int row = idx / 5;
         int col = (idx % 5) * 3;
-        /* Hardware-verified color order: CH0=BLUE, CH1=RED, CH2=GREEN */
-        if (c.b >= 3u) m[row] |= (uint16_t)(1u << (col + 0));
-        if (c.r >= 3u) m[row] |= (uint16_t)(1u << (col + 1));
-        if (c.g >= 3u) m[row] |= (uint16_t)(1u << (col + 2));
+        /* Hardware-verified color order: CH0=BLUE, CH1=RED, CH2=GREEN (3-phase PWM: 0, 1/3, 2/3, 3/3) */
+        for (int p = 0; p < 3; p++) {
+            uint8_t thr = PWM_THR[p];
+            if (c.b >= thr) m[p][row] |= (uint16_t)(1u << (col + 0));
+            if (c.r >= thr) m[p][row] |= (uint16_t)(1u << (col + 1));
+            if (c.g >= thr) m[p][row] |= (uint16_t)(1u << (col + 2));
+        }
     };
 
     for (size_t i = 0; i < sizeof(hw::BTN_MAP) / sizeof(hw::BTN_MAP[0]); i++) {
         set_idx(hw::BTN_MAP[i].led_idx, leds.btn[hw::BTN_MAP[i].logical]);
     }
-    if (mute_active) set_idx(hw::RAW_MUTE_LED, LedRgb{15, 6, 0});
+    if (mute_active) set_idx(hw::RAW_MUTE_LED, LedRgb{15, 5, 0});
 
-    for (int r = 0; r < 6; r++) g_led_masks[r] = m[r];
+    for (int p = 0; p < 3; p++) {
+        for (int r = 0; r < 6; r++) g_led_masks[p][r] = m[p][r];
+    }
 }
 
-/* Dedicated 6,000 Hz Hardware Timer ISR (INT6, Event 4) -> 1,000 Hz per LED row, ZERO flicker! */
+/* Dedicated 1,440 Hz Hardware Timer ISR (INT6, Event 4) -> 240 Hz/row, 80 Hz 3-phase RGB PWM, ZERO flicker! */
 extern "C" interrupt void led_timer_isr(void) {
     TMR0_INTCTL  = 0x00000003u; /* clear PRDINTSTAT12 (bit 1), keep PRDINTEN12 (bit 0) */
     INTC_EVTCLR0 = (1u << 4);
     g_led_isr_count++;
 
     static uint32_t s_led_row = 0u;
+    static uint32_t s_led_ph  = 0u;
     int row = (int)s_led_row;
+    int ph  = (int)s_led_ph;
     s_led_row++;
-    if (s_led_row >= 6u) s_led_row = 0u;
+    if (s_led_row >= 6u) {
+        s_led_row = 0u;
+        s_led_ph++;
+        if (s_led_ph >= 3u) s_led_ph = 0u;
+    }
 
-    uint16_t cmask = g_led_masks[row] & 0x7FFFu;
+    uint16_t cmask = g_led_masks[ph][row] & 0x7FFFu;
     GPIO_SET(2)  = 0x00003F00u; /* disable all 6 rows (active-low) */
     GPIO_OUT_GP5 = cmask;
     if (cmask) GPIO_CLR(2) = (1u << (8u + (uint32_t)row));
 }
 
 static void led_timer_start_6khz() {
-    /* Full clean reset of TIMER64P0 (24 MHz AUXCLK) -> 1,200 Hz (PRD12 = 20000) -> 200 Hz per LED row!
-     * 833 us tick period exceeds even full 8-voice chords (~450 us), keeping LEDs 100% flicker-free! */
+    /* Full clean reset of TIMER64P0 (24 MHz AUXCLK) -> 1,440 Hz (PRD12 = 16667) -> 240 Hz/row -> 80 Hz 3-phase PWM!
+     * 694 us tick period cleanly exceeds worst-case 8-voice audio ISR (~450 us), keeping LEDs 100% flicker-free! */
     TMR0_TCR    = 0u;
     TMR0_TGCR   = 0u;          /* hold in reset first to clear any bmtd state */
     TMR0_TIM12  = 0u;
     TMR0_TIM34  = 0u;
-    TMR0_PRD12  = 20000u;      /* 24,000,000 / 20,000 = 1,200 Hz -> 200 Hz per LED row, rock-solid! */
-    TMR0_REL12  = 20000u;
+    TMR0_PRD12  = 16667u;      /* 24,000,000 / 16,667 = 1,440 Hz -> 80 Hz 3-phase RGB PWM, rock-solid! */
+    TMR0_REL12  = 16667u;
     TMR0_TGCR   = 0x00000005u; /* TIMMODE=1 (dual 32-bit unchained), TIM12RS=1 */
     TMR0_INTCTL = 0x00000003u; /* clear pending & enable PRDINTEN12 */
 

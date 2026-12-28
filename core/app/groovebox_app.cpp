@@ -2461,8 +2461,12 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
         default: break;
     }
 
+    /* Match on-screen col::TRACK[4] palette (Electric Cyan, Hot Pink, Sunset Orange, Cosmic Violet) */
     static const LedRgb TRK_COL[4] = {
-        {0, 0, 15}, {0, 15, 0}, {15, 15, 0}, {15, 0, 15}
+        { 0, 15, 15}, /* Track 1: Cyan */
+        {15,  0,  6}, /* Track 2: Hot Pink */
+        {15,  5,  0}, /* Track 3: Sunset Orange */
+        { 6,  0, 15}  /* Track 4: Cosmic Violet */
     };
     for (int t = 0; t < NUM_TAPE_TRACKS; t++) {
         bool sel  = ((tape.track_sel_mask  >> t) & 1u) != 0u;
