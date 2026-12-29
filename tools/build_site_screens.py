@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """
 Compile and run tools/export_site_screens.cpp against the real ELZ_1 play C++
-UI engine, then convert all 30 raw 240x320 PPM renders into crisp 2x lossless
-480x640 PNGs in site/screens/ and copy the exact BubblerOne font into site/fonts/.
+UI engine, convert all 32 raw 240x320 PPM renders into crisp 2x lossless
+480x640 PNGs in site/screens/, rebuild site/ep1-views-grid.png (8x4),
+refresh favicon.png/ico, and copy BubblerOne into site/fonts/.
 """
 
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 GPP = Path(r"C:\msys64\ucrt64\bin\g++.exe")
@@ -17,6 +18,7 @@ SITE_DIR = ROOT / "site"
 SCREENS_DIR = SITE_DIR / "screens"
 FONTS_DIR = SITE_DIR / "fonts"
 TMP_EXE = ROOT / "build" / "desktop" / "export_site_screens.exe"
+OBJ_DIR = ROOT / "build" / "desktop" / "site_objs"
 
 SRCS = [
     ROOT / "core" / "audio" / "dsp_math.cpp",
@@ -32,34 +34,121 @@ SRCS = [
     ROOT / "tools" / "export_site_screens.cpp",
 ]
 
+ACCENTS = {
+    "cyan":   (0x38, 0xD8, 0xFF),
+    "orange": (0xFF, 0x86, 0x38),
+    "pink":   (0xFF, 0x4C, 0xA8),
+    "violet": (0xB6, 0x7C, 0xFF),
+    "amber":  (0xFF, 0xCC, 0x36),
+    "leaf":   (0x40, 0xEC, 0x94),
+    "red":    (0xFF, 0x26, 0x2E),
+    "white":  (0xFF, 0xFF, 0xFF),
+}
+
+GRID_META = [
+    ("01-engine-synth",     "ENGINE / SYNTH",    "cyan"),
+    ("02-engine-string",    "ENGINE / STR",      "cyan"),
+    ("03-engine-sampler",   "ENGINE / SMP",      "cyan"),
+    ("04-engine-drum",      "ENGINE / DRM",      "cyan"),
+    ("05-engine-wavetable", "ENGINE / WAVE",     "cyan"),
+    ("06-layer-wave",       "LAYER / A",         "cyan"),
+    ("07-layer-str-body",   "STR BODY",          "pink"),
+    ("08-layer-smp-mode",   "SMP MODE",          "violet"),
+    ("09-layer-slice",      "SLICE",             "orange"),
+    ("10-layer-wt-morph",   "WT MORPH",          "pink"),
+    ("11-motion-amp",       "MOTION / AMP",      "amber"),
+    ("12-motion-mod",       "MOTION / MOD",      "amber"),
+    ("13-motion-lfo",       "MOTION / LFO",      "leaf"),
+    ("14-filter-lp",        "FILTER / LP",       "cyan"),
+    ("15-filter-hp",        "FILTER / HP",       "violet"),
+    ("16-filter-bp",        "FILTER / BP",       "pink"),
+    ("17-filter-notch",     "FILTER / NOTCH",    "violet"),
+    ("18-tone-eq",          "TONE / EQ",         "orange"),
+    ("19-tone-delay-map",   "TONE / DLY MAP",    "orange"),
+    ("20-tone-delay-globe", "TONE / DLY GLOBE",  "violet"),
+    ("21-tone-reverb",      "TONE / RVB",        "orange"),
+    ("22-tape-play",        "TAPE / PLAY + FX",  "cyan"),
+    ("23-tape-rec",         "TAPE / REC",        "red"),
+    ("24-seq-endless",      "Endless Sequencer", "white"),
+    ("25-mem-patch",        "MEM / PATCH",       "white"),
+    ("26-mem-sample",       "MEM / SMP",         "orange"),
+    ("27-mem-ram",          "MEM / RAM",         "leaf"),
+    ("28-project-hub",      "PROJECT",           "violet"),
+    ("29-project-switch",   "PROJECT / SWITCH",  "violet"),
+    ("30-setup",            "SETUP",             "cyan"),
+    ("31-popup-metronome",  "METRONOME",         "amber"),
+    ("32-shutdown",         "SHUTTING DOWN",     "cyan"),
+]
+
+
+def build_grid_poster(font_path: Path) -> None:
+    cols, rows = 8, 4
+    img_w, img_h = 480, 640
+    card_w, card_h = img_w + 2, img_h + 2
+    cap_h = 44
+    pad = 48
+    gap_x = 34
+    gap_y = 38
+
+    total_w = pad * 2 + cols * card_w + (cols - 1) * gap_x
+    total_h = pad * 2 + rows * (card_h + cap_h) + (rows - 1) * gap_y
+    canvas = Image.new("RGB", (total_w, total_h), (0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    font = ImageFont.truetype(str(font_path), 24) if font_path.exists() else ImageFont.load_default()
+
+    border_col = (0x4A, 0x4E, 0x5E)
+    text_col = (0xB8, 0xBC, 0xCC)
+
+    for idx, (slug, title, accent_key) in enumerate(GRID_META):
+        r, c = divmod(idx, cols)
+        x = pad + c * (card_w + gap_x)
+        y = pad + r * (card_h + cap_h + gap_y)
+
+        draw.rectangle([x, y, x + card_w - 1, y + card_h - 1], outline=border_col, width=1)
+        tile = Image.open(SCREENS_DIR / f"{slug}.png").convert("RGB")
+        canvas.paste(tile, (x + 1, y + 1))
+
+        # Colored accent dot + Bubbler One caption
+        dot_col = ACCENTS[accent_key]
+        cy = y + card_h + 22
+        draw.ellipse([x + 2, cy - 4, x + 10, cy + 4], fill=dot_col)
+        draw.text((x + 20, cy - 13), title, fill=text_col, font=font)
+
+    out_grid = SITE_DIR / "ep1-views-grid.png"
+    canvas.save(out_grid, format="PNG", optimize=True)
+    print(f"  Updated {out_grid} ({total_w}x{total_h}, {out_grid.stat().st_size / 1024:.1f} KiB)")
+
 
 def main() -> int:
     TMP_EXE.parent.mkdir(parents=True, exist_ok=True)
+    OBJ_DIR.mkdir(parents=True, exist_ok=True)
     SCREENS_DIR.mkdir(parents=True, exist_ok=True)
     FONTS_DIR.mkdir(parents=True, exist_ok=True)
 
     # Copy exact hardware BubblerOne typeface for zero-CDN local typography
     src_font = ROOT / "tools" / "fonts" / "BubblerOne-Regular.ttf"
+    dst_font = FONTS_DIR / "BubblerOne-Regular.ttf"
     if src_font.exists():
-        shutil.copy2(src_font, FONTS_DIR / "BubblerOne-Regular.ttf")
+        shutil.copy2(src_font, dst_font)
 
-    cmd = [
-        str(GPP),
-        "-std=c++14",
-        "-O2",
-        "-Wall",
-        "-Wextra",
-        "-Wno-unused-parameter",
-        "-static",
-        *[str(s) for s in SRCS],
-        "-o",
-        str(TMP_EXE),
-    ]
     print("Compiling tools/export_site_screens.cpp...")
-    subprocess.run(cmd, check=True)
+    objs = []
+    for s in SRCS:
+        op = OBJ_DIR / (s.stem + ".o")
+        objs.append(str(op))
+        opt = "-O1" if s.name == "groovebox_app.cpp" else "-O2"
+        subprocess.run(
+            [str(GPP), "-std=c++14", opt, "-Wall", "-Wextra", "-Wno-unused-parameter", "-c", str(s), "-o", str(op)],
+            check=True,
+        )
+    subprocess.run([str(GPP), "-static", *objs, "-o", str(TMP_EXE)], check=True)
+
+    # Clear stale numbered PNGs before regenerating all 32 views
+    for old_png in SCREENS_DIR.glob("*.png"):
+        old_png.unlink()
 
     with tempfile.TemporaryDirectory() as td:
-        print("Rendering all 30 authentic 240x320 firmware views...")
+        print("Rendering all 32 authentic 240x320 firmware views...")
         subprocess.run([str(TMP_EXE), td], check=True)
 
         ppms = sorted(Path(td).glob("*.ppm"))
@@ -75,7 +164,7 @@ def main() -> int:
             print(f"  {out_png.name:28s} {up.width}x{up.height}  {sz:6d} B")
 
         # Refresh site favicon from the E.T. touching hands (FILTER / NOTCH) artwork
-        notch_png = SCREENS_DIR / "15-filter-notch.png"
+        notch_png = SCREENS_DIR / "17-filter-notch.png"
         if notch_png.exists():
             im = Image.open(notch_png).convert("RGBA")
             crop = im.crop((76, 140, 436, 500))
@@ -84,6 +173,7 @@ def main() -> int:
             icon180.save(SITE_DIR / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
             print(f"  Updated {SITE_DIR / 'favicon.png'} & favicon.ico")
 
+        build_grid_poster(dst_font if dst_font.exists() else src_font)
         print(f"Done: {len(ppms)} PNGs -> {SCREENS_DIR} ({total_bytes / 1024:.1f} KiB total)")
     return 0
 

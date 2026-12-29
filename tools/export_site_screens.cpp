@@ -1,5 +1,5 @@
 /*
- * Export all 30 authentic 240x320 UI views directly from the real ELZ_1 play
+ * Export all 32 authentic 240x320 UI views directly from the real ELZ_1 play
  * C++ firmware renderer (ui::render_app) as raw 24-bit PPM frames for conversion
  * into crisp 2x lossless PNGs for site/screens/.
  */
@@ -165,7 +165,7 @@ int main(int argc, char** argv) {
         printf("Rendered %s\n", slug);
     };
 
-    /* ================= 1-4. ENGINE VIEWS ================= */
+    /* ================= 1-5. ENGINE VIEWS + 6-10. SHAPE / LAYER VIEWS ================= */
     /* 01: ENGINE / SYNTH (3D Torus + live chord!) */
     app.active_popup = POPUP_NONE;
     app.active_view = VIEW_ENGINE;
@@ -195,9 +195,9 @@ int main(int argc, char** argv) {
     run_audio_ms(app, 85);
     capture("02-engine-string", 1420);
 
-    /* 06: SHAPE / STR BODY (Acoustic figure-8 soundbox) */
+    /* 07: SHAPE / STR BODY (Acoustic figure-8 soundbox) */
     app.active_view = VIEW_LAYERS;
-    capture("06-layer-str-body", 1480);
+    capture("07-layer-str-body", 1480);
     app.key_event(10, false, 0);
     app.key_event(17, false, 0);
     run_audio_ms(app, 140);
@@ -216,9 +216,9 @@ int main(int argc, char** argv) {
     app.peak_in_r = 0.58f;
     capture("03-engine-sampler", 1600);
 
-    /* 07: SHAPE / SMP MODE (WARP constant-speed ring) */
+    /* 08: SHAPE / SMP MODE (WARP constant-speed ring) */
     app.active_view = VIEW_LAYERS;
-    capture("07-layer-smp-mode", 1640);
+    capture("08-layer-smp-mode", 1640);
 
     /* 04: ENGINE / DRM (37-Key Drum Slicer) */
     app.active_view = VIEW_ENGINE;
@@ -230,11 +230,35 @@ int main(int argc, char** argv) {
     app.peak_in_r = 0.39f;
     capture("04-engine-drum", 1700);
 
-    /* 08: SHAPE / SLICE (Zoomed single slice editor) */
+    /* 09: SHAPE / SLICE (Zoomed single slice editor) */
     app.active_view = VIEW_LAYERS;
-    capture("08-layer-slice", 1740);
+    capture("09-layer-slice", 1740);
 
-    /* 05: SHAPE / LAYER A (Wave oscillator editor) */
+    /* 05: ENGINE / WAVE (3D Isometric Wavetable Waterfall + stereo detune + sub!) */
+    app.active_view = VIEW_ENGINE;
+    app.switch_engine(ENGINE_WAVETABLE);
+    app.patch.wt_p.table_a   = 6u;   /* 07 VOWEL FORM (clean-room fallback) */
+    app.patch.wt_p.table_b   = 4u;   /* 05 WAVEFOLD */
+    app.patch.wt_p.pos_a     = 0.42f;
+    app.patch.wt_p.pos_b     = 0.56f;
+    app.patch.wt_p.blend     = 0.48f;
+    app.patch.wt_p.detune    = 0.52f;
+    app.patch.wt_p.sub_level = 0.36f;
+    app.patch.wt_p.warp      = 0.0f;
+    app.patch.lfo.depth      = 0.0f;
+    app.patch.mod_env_depth  = 0.0f;
+    app.key_event(12, true, 112);
+    run_audio_ms(app, 60);
+    capture("05-engine-wavetable", 1760);
+
+    /* 10: SHAPE / WT MORPH (Dual-table A <-> B morph + phase warp cursor!) */
+    app.active_view = VIEW_LAYERS;
+    app.patch.wt_p.warp = 0.36f;
+    capture("10-layer-wt-morph", 1780);
+    app.key_event(12, false, 0);
+    run_audio_ms(app, 140);
+
+    /* 06: SHAPE / LAYER A (Wave oscillator editor) */
     app.switch_engine(ENGINE_SYNTH);
     app.active_view = VIEW_LAYERS;
     app.selected_layer = 0;
@@ -242,9 +266,9 @@ int main(int argc, char** argv) {
     app.patch.layers[0].octave   = 0;
     app.patch.layers[0].detune   = 22.0f;
     app.patch.layers[0].pw_morph = 0.62f;
-    capture("05-layer-wave", 1800);
+    capture("06-layer-wave", 1800);
 
-    /* ================= 9-11. MOTION VIEWS ================= */
+    /* ================= 11-13. MOTION VIEWS ================= */
     /* Hold a note for lively skater, walking hand, and swinging frog tongue! */
     app.patch.amp_env = {0.06f, 0.22f, 0.62f, 0.55f};
     app.patch.mod_env = {0.05f, 0.25f, 0.50f, 0.35f};
@@ -259,60 +283,60 @@ int main(int argc, char** argv) {
     app.key_event(14, true, 114);
     run_audio_ms(app, 320); /* settled right into SUSTAIN so skater grinds the pink rail! */
 
-    /* 09: MOTION / AMP (Skatepark quarter-pipe + skater grinding!) */
+    /* 11: MOTION / AMP (Skatepark quarter-pipe + skater grinding!) */
     app.active_view = VIEW_MOD;
     app.mod_tab = 0;
-    capture("09-motion-amp", 1920);
+    capture("11-motion-amp", 1920);
 
-    /* 10: MOTION / MOD (Stretching Cat + 2-finger walking hand!) */
+    /* 12: MOTION / MOD (Stretching Cat + 2-finger walking hand!) */
     app.mod_tab = 1;
-    capture("10-motion-mod", 1980);
+    capture("12-motion-mod", 1980);
 
-    /* 11: MOTION / LFO (Minimalist Sitting Frog + Swinging Pink Tongue!) */
+    /* 13: MOTION / LFO (Minimalist Sitting Frog + Swinging Pink Tongue!) */
     app.mod_tab = 2;
     /* Advance until LFO pendulum is clearly deflected to an expressive angle */
     run_audio_ms(app, 70);
-    capture("11-motion-lfo", 2050);
+    capture("13-motion-lfo", 2050);
 
-    /* ================= 12-15. FILTER VIEWS (RETROFUTURE SHADED ART!) ================= */
+    /* ================= 14-17. FILTER VIEWS (RETROFUTURE SHADED ART!) ================= */
     app.active_view = VIEW_FILTER;
 
-    /* 12: FILTER / LP (Blooming Shaded Lotus) */
+    /* 14: FILTER / LP (Blooming Shaded Lotus) */
     app.patch.filter.mode     = FILT_LP;
     app.patch.filter.cutoff   = 0.70f;
     app.patch.filter.res      = 0.74f;
     app.patch.filter.drive    = 0.58f;
     app.patch.filter.keytrack = 0.64f;
-    capture("12-filter-lp", 2150);
+    capture("14-filter-lp", 2150);
 
-    /* 13: FILTER / HP (Bioluminescent Jellyfish) */
+    /* 15: FILTER / HP (Bioluminescent Jellyfish) */
     app.patch.filter.mode     = FILT_HP;
     app.patch.filter.cutoff   = 0.54f;
     app.patch.filter.res      = 0.72f;
     app.patch.filter.drive    = 0.66f;
     app.patch.filter.keytrack = 0.78f;
-    capture("13-filter-hp", 2250);
+    capture("15-filter-hp", 2250);
 
-    /* 14: FILTER / BP (Sculpted Nose & Corner-Locked Glossy Pink Lips) */
+    /* 16: FILTER / BP (Sculpted Nose & Corner-Locked Glossy Pink Lips) */
     app.patch.filter.mode     = FILT_BP;
     app.patch.filter.cutoff   = 0.52f;
     app.patch.filter.res      = 0.62f;
     app.patch.filter.drive    = 0.58f;
     app.patch.filter.keytrack = 0.50f;
-    capture("14-filter-bp", 2350);
+    capture("16-filter-bp", 2350);
 
-    /* 15: FILTER / NOTCH (E.T. Alien Finger & 5-Finger Human Hand + Cosmic Halo!) */
+    /* 17: FILTER / NOTCH (E.T. Alien Finger & 5-Finger Human Hand + Cosmic Halo!) */
     app.patch.filter.mode     = FILT_NOTCH;
     app.patch.filter.cutoff   = 0.88f;
     app.patch.filter.res      = 0.84f;
     app.patch.filter.drive    = 0.55f;
     app.patch.filter.keytrack = 0.50f;
-    capture("15-filter-notch", 2450);
+    capture("17-filter-notch", 2450);
 
-    /* ================= 16-19. TONE / FX VIEWS ================= */
+    /* ================= 18-21. TONE / FX VIEWS ================= */
     app.active_view = VIEW_EQ_FX;
 
-    /* 16: TONE / EQ (3-Person Singing Choir) */
+    /* 18: TONE / EQ (3-Person Singing Choir) */
     app.eq_tab = 0;
     app.eq_fx.eq_low_db  = 6.5f;
     app.eq_fx.eq_mid_db  = 3.0f;
@@ -320,25 +344,25 @@ int main(int argc, char** argv) {
     app.eq_fx.eq_mid_hz  = 1850.0f;
     app.peak_out_l = 0.68f;
     app.peak_out_r = 0.65f;
-    capture("16-tone-eq", 2550);
+    capture("18-tone-eq", 2550);
 
-    /* 17: TONE / DLY (Flat Airline World Map + Bird Mid-Flight!) */
+    /* 19: TONE / DLY (Flat Airline World Map + Bird Mid-Flight!) */
     app.eq_tab = 1;
     app.eq_fx.delay_mix  = 0.68f;
     app.eq_fx.delay_time = 0.38f;
     app.eq_fx.delay_fb   = 0.58f;
     app.eq_fx.tape_sat   = 0.0f;
-    capture("17-tone-delay-map", 2460);
+    capture("19-tone-delay-map", 2460);
 
-    /* 18: TONE / DLY (3D Spherical Globe Projection SAT=100% + Battery 3-Bar!) */
+    /* 20: TONE / DLY (3D Spherical Globe Projection SAT=100% + Battery 3-Bar!) */
     app.power_plugged_in = false;
     app.battery_level = 3;
     app.eq_fx.delay_time = 0.46f;
     app.eq_fx.delay_fb   = 0.74f;
     app.eq_fx.tape_sat   = 1.0f;
-    capture("18-tone-delay-globe", 2950);
+    capture("20-tone-delay-globe", 2950);
 
-    /* 19: TONE / RVB (3D Perspective Acoustic Room with Speaker, Sofa & Ceiling Bulb) */
+    /* 21: TONE / RVB (3D Perspective Acoustic Room with Speaker, Sofa & Ceiling Bulb) */
     app.power_plugged_in = true;
     app.battery_level = 4;
     app.eq_tab = 2;
@@ -346,13 +370,13 @@ int main(int argc, char** argv) {
     app.eq_fx.reverb_size = 0.56f;
     app.eq_fx.tape_sat    = 0.62f;
     app.patch.master_gain = 0.84f;
-    capture("19-tone-reverb", 3050);
+    capture("21-tone-reverb", 3050);
 
     app.key_event(14, false, 0);
     run_audio_ms(app, 180);
 
-    /* ================= 20-22. TAPE & ENDLESS SEQUENCER ================= */
-    /* 20: TAPE / PLAY (4 Colored Tracks + FX:SPACE overlay hovered!) */
+    /* ================= 22-24. TAPE & ENDLESS SEQUENCER ================= */
+    /* 22: TAPE / PLAY (4 Colored Tracks + FX:SPACE overlay hovered!) */
     app.active_view = VIEW_TAPE;
     app.tape.track_sel_mask = 0x01u;
     app.tape.track_mute_mask = 0x00u;
@@ -362,19 +386,19 @@ int main(int argc, char** argv) {
     app.tape.playing = true;
     app.tape.recording = false;
     app.tape.set_playhead_frame(48000u * 3u + 8000u);
-    capture("20-tape-play", 3200);
+    capture("22-tape-play", 3200);
 
-    /* 21: TAPE / REC (Vivid Red Cassette Reels + Recording Track 2!) */
+    /* 23: TAPE / REC (Vivid Red Cassette Reels + Recording Track 2!) */
     app.tape.track_sel_mask = 0x02u;
     app.tape.playing = true;
     app.tape.recording = true;
     app.metro.enabled = true;
     app.tape.set_playhead_frame(48000u * 3u + 32000u);
-    capture("21-tape-rec", 3300);
+    capture("23-tape-rec", 3300);
     app.tape.recording = false;
     app.tape.playing = false;
 
-    /* 22: ENDLESS SEQUENCER (Giant Bubbler One Numeral + Chord Dots + Articulation/Tie Strip!) */
+    /* 24: ENDLESS SEQUENCER (Giant Bubbler One Numeral + Chord Dots + Articulation/Tie Strip!) */
     app.active_view = VIEW_SEQ;
     app.metro.enabled = false;
     app.seq.clear_sequence();
@@ -395,56 +419,56 @@ int main(int argc, char** argv) {
     app.seq.playing = true;
     app.seq.play_step = 7; /* displays giant "8" with 2 chord dots! */
     app.seq.transpose = 5;
-    capture("22-seq-endless", 3450);
+    capture("24-seq-endless", 3450);
     app.seq.playing = false;
     app.seq.transpose = 0;
 
-    /* ================= 23-30. LIBRARY, PROJECTS, SYSTEM & OVERLAYS ================= */
-    /* 23: MEM / PATCH */
+    /* ================= 25-32. LIBRARY, PROJECTS, SYSTEM & OVERLAYS ================= */
+    /* 25: MEM / PATCH */
     app.active_view = VIEW_MEM;
     app.mem_tab = 0;
     app.mem_sel = 6;
     app.active_patch_idx = 1;
     app.patch_dirty = true;
-    capture("23-mem-patch", 3550);
+    capture("25-mem-patch", 3550);
 
-    /* 24: MEM / SMP */
+    /* 26: MEM / SMP */
     app.mem_tab = 1;
     app.mem_sel = 1;
     app.active_sample_idx = 1;
     app.sample_dirty = false;
-    capture("24-mem-sample", 3600);
+    capture("26-mem-sample", 3600);
 
-    /* 25: MEM / RAM */
+    /* 27: MEM / RAM */
     app.mem_tab = 2;
-    capture("25-mem-ram", 3650);
+    capture("27-mem-ram", 3650);
 
-    /* 26: PROJECT HUB */
+    /* 28: PROJECT HUB */
     app.active_view = VIEW_SONGS;
     app.proj_mode = 0;
     app.proj_action_sel = 2;
     app.project_dirty = false;
-    capture("26-project-hub", 3700);
+    capture("28-project-hub", 3700);
 
-    /* 27: PROJECT SWITCH */
+    /* 29: PROJECT SWITCH */
     app.proj_mode = 1;
     app.proj_list_sel = 1;
-    capture("27-project-switch", 3750);
+    capture("29-project-switch", 3750);
 
-    /* 28: SETUP */
+    /* 30: SETUP */
     app.active_view = VIEW_SETTINGS;
     app.sync_in_locked = false;
-    capture("28-setup", 3800);
+    capture("30-setup", 3800);
 
-    /* 29: METRONOME OVERLAY (over Tape!) */
+    /* 31: METRONOME OVERLAY (over Tape!) */
     app.active_view = VIEW_TAPE;
     app.tape.track_sel_mask = 0x01u;
     app.metro.enabled = true;
     app.active_popup = POPUP_METRONOME;
-    capture("29-popup-metronome", 3850);
+    capture("31-popup-metronome", 3850);
     app.active_popup = POPUP_NONE;
 
-    /* 30: SHUTTING DOWN (exact minimalist screen from main_elz.cpp!) */
+    /* 32: SHUTTING DOWN (exact minimalist screen from main_elz.cpp!) */
     {
         ui::Canvas sc(fb);
         sc.clear(col::BG);
@@ -455,10 +479,10 @@ int main(int argc, char** argv) {
         sc.fill_rect(cx - 1, cy - 18, 2, 13, col::TEXT);
         sc.text_center(120, 166, "SHUTTING DOWN", col::TEXT, 1);
         sc.text_center(120, 184, "SAVING STATE", col::DIM, 1);
-        write_ppm_fb(out_dir, "30-shutdown", fb);
-        printf("Rendered 30-shutdown\n");
+        write_ppm_fb(out_dir, "32-shutdown", fb);
+        printf("Rendered 32-shutdown\n");
     }
 
-    printf("ALL 30 SCREENS EXPORTED SUCCESSFULLY!\n");
+    printf("ALL 32 SCREENS EXPORTED SUCCESSFULLY!\n");
     return 0;
 }

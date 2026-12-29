@@ -786,11 +786,11 @@
         <button type="button" class="filter-btn" data-filter="tape" data-accent="red" aria-pressed="false">TAPE + SEQ</button>
         <button type="button" class="filter-btn" data-filter="system" data-accent="leaf" aria-pressed="false">SYSTEM</button>
       </div>
-      <p class="filter-count" id="filter-count" aria-live="polite">30 / 30 SCREENS</p>
+      <p class="filter-count" id="filter-count" aria-live="polite">32 / 32 SCREENS</p>
     </nav>
 
-    <section class="gallery-grid" id="gallery-grid" aria-label="All 30 EP1 OS views">
-      <!-- 01-04: ENGINE -->
+    <section class="gallery-grid" id="gallery-grid" aria-label="All 32 EP1 OS views">
+      <!-- 01-05: ENGINE -->
       <figure class="screen-card" data-group="engine" data-accent="cyan">
         <button type="button" class="screen-trigger" data-index="0" aria-label="Inspect ENGINE / SYNTH view">
           <img class="screen-img" src="./screens/01-engine-synth.png" alt="ENGINE SYNTH view showing a 3D wireframe cylinder bending into a torus with cyan, orange, and pink layered synth waveforms" width="480" height="640" fetchpriority="high">
@@ -831,10 +831,20 @@
         </figcaption>
       </figure>
 
-      <!-- 05-08: SHAPE / LAYER -->
+      <figure class="screen-card" data-group="engine" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="4" aria-label="Inspect ENGINE / WAVE view">
+          <img class="screen-img" src="./screens/05-engine-wavetable.png" alt="ENGINE WAVE wavetable synthesizer view displaying a 3D isometric waterfall of morph frames, active cyan slice, pink stereo detune ribbon, and violet sub wave" width="480" height="640">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>ENGINE / WAVE</span>
+          <span class="cap-hw">BTN 1</span>
+        </figcaption>
+      </figure>
+
+      <!-- 06-10: SHAPE / LAYER -->
       <figure class="screen-card" data-group="shape" data-accent="cyan">
-        <button type="button" class="screen-trigger" data-index="4" aria-label="Inspect LAYER / A view">
-          <img class="screen-img" src="./screens/05-layer-wave.png" alt="LAYER A oscillator editor showing a bold cyan sawtooth wave, pink detuned twin wave, orange octave ticks, and violet morph cursor" width="480" height="640">
+        <button type="button" class="screen-trigger" data-index="5" aria-label="Inspect LAYER / A view">
+          <img class="screen-img" src="./screens/06-layer-wave.png" alt="LAYER A oscillator editor showing a bold cyan sawtooth wave, pink detuned twin wave, orange octave ticks, and violet morph cursor" width="480" height="640">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>LAYER / A</span>
@@ -843,8 +853,8 @@
       </figure>
 
       <figure class="screen-card" data-group="shape" data-accent="pink">
-        <button type="button" class="screen-trigger" data-index="5" aria-label="Inspect STR BODY view">
-          <img class="screen-img" src="./screens/06-layer-str-body.png" alt="STR BODY view showing a stylized figure-eight acoustic guitar soundbox with violet harmonic rays, orange damper block, and cyan bow" width="480" height="640">
+        <button type="button" class="screen-trigger" data-index="6" aria-label="Inspect STR BODY view">
+          <img class="screen-img" src="./screens/07-layer-str-body.png" alt="STR BODY view showing a stylized figure-eight acoustic guitar soundbox with violet harmonic rays, orange damper block, and cyan bow" width="480" height="640">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>STR BODY</span>
@@ -853,8 +863,8 @@
       </figure>
 
       <figure class="screen-card" data-group="shape" data-accent="violet">
-        <button type="button" class="screen-trigger" data-index="6" aria-label="Inspect SMP MODE view">
-          <img class="screen-img" src="./screens/07-layer-smp-mode.png" alt="SMP MODE view showing the constant-speed violet WARP ring with timing ticks, pink forward direction arrow, and sample window bar" width="480" height="640">
+        <button type="button" class="screen-trigger" data-index="7" aria-label="Inspect SMP MODE view">
+          <img class="screen-img" src="./screens/08-layer-smp-mode.png" alt="SMP MODE view showing the constant-speed violet WARP ring with timing ticks, pink forward direction arrow, and sample window bar" width="480" height="640">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>SMP MODE</span>
@@ -863,8 +873,8 @@
       </figure>
 
       <figure class="screen-card" data-group="shape" data-accent="orange">
-        <button type="button" class="screen-trigger" data-index="7" aria-label="Inspect SLICE view">
-          <img class="screen-img" src="./screens/08-layer-slice.png" alt="SLICE view zoomed into a single Drum Slicer region on Key 4 with gain ceiling brackets and center pitch dot" width="480" height="640">
+        <button type="button" class="screen-trigger" data-index="8" aria-label="Inspect SLICE view">
+          <img class="screen-img" src="./screens/09-layer-slice.png" alt="SLICE view zoomed into a single Drum Slicer region on Key 4 with gain ceiling brackets and center pitch dot" width="480" height="640">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>SLICE</span>
@@ -872,10 +882,20 @@
         </figcaption>
       </figure>
 
-      <!-- 09-11: MOTION -->
+      <figure class="screen-card" data-group="shape" data-accent="pink">
+        <button type="button" class="screen-trigger" data-index="9" aria-label="Inspect WT MORPH view">
+          <img class="screen-img" src="./screens/10-layer-wt-morph.png" alt="WT MORPH dual-wavetable view blending cyan Table A and orange Table B into a center pink morphed output wave with a violet phase-warp cursor" width="480" height="640">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>WT MORPH</span>
+          <span class="cap-hw">BTN 2</span>
+        </figcaption>
+      </figure>
+
+      <!-- 11-13: MOTION -->
       <figure class="screen-card" data-group="motion" data-accent="amber">
-        <button type="button" class="screen-trigger" data-index="8" aria-label="Inspect MOTION / AMP view">
-          <img class="screen-img" src="./screens/09-motion-amp.png" alt="MOTION AMP view depicting an ADSR envelope as a color-coded skatepark quarter-pipe ramp with a minimalist skateboarder grinding the pink sustain rail" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="10" aria-label="Inspect MOTION / AMP view">
+          <img class="screen-img" src="./screens/11-motion-amp.png" alt="MOTION AMP view depicting an ADSR envelope as a color-coded skatepark quarter-pipe ramp with a minimalist skateboarder grinding the pink sustain rail" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MOTION / AMP</span>
@@ -884,8 +904,8 @@
       </figure>
 
       <figure class="screen-card" data-group="motion" data-accent="amber">
-        <button type="button" class="screen-trigger" data-index="9" aria-label="Inspect MOTION / MOD view">
-          <img class="screen-img" src="./screens/10-motion-mod.png" alt="MOTION MOD view showing a color-coded stretching cat silhouette forming the modulation envelope with a two-finger walking hand along its back" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="11" aria-label="Inspect MOTION / MOD view">
+          <img class="screen-img" src="./screens/12-motion-mod.png" alt="MOTION MOD view showing a color-coded stretching cat silhouette forming the modulation envelope with a two-finger walking hand along its back" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MOTION / MOD</span>
@@ -894,8 +914,8 @@
       </figure>
 
       <figure class="screen-card" data-group="motion" data-accent="leaf">
-        <button type="button" class="screen-trigger" data-index="10" aria-label="Inspect MOTION / LFO view">
-          <img class="screen-img" src="./screens/11-motion-lfo.png" alt="MOTION LFO view featuring a minimalist green frog silhouette whose pink tongue swings like a pendulum along a dotted orange arc with a cyan rate ring" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="12" aria-label="Inspect MOTION / LFO view">
+          <img class="screen-img" src="./screens/13-motion-lfo.png" alt="MOTION LFO view featuring a minimalist green frog silhouette whose pink tongue swings like a pendulum along a dotted orange arc with a cyan rate ring" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MOTION / LFO</span>
@@ -903,10 +923,10 @@
         </figcaption>
       </figure>
 
-      <!-- 12-15: FILTER (RETROFUTURE SHADED ARTWORK) -->
+      <!-- 14-17: FILTER (RETROFUTURE SHADED ARTWORK) -->
       <figure class="screen-card" data-group="filter" data-accent="cyan">
-        <button type="button" class="screen-trigger" data-index="11" aria-label="Inspect FILTER / LP view">
-          <img class="screen-img" src="./screens/12-filter-lp.png" alt="FILTER LP retrofuture shaded blooming cyan lotus with five translucent petals, curling orange stamens, violet stem leaves, and glowing pink pollen" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="13" aria-label="Inspect FILTER / LP view">
+          <img class="screen-img" src="./screens/14-filter-lp.png" alt="FILTER LP retrofuture shaded blooming cyan lotus with five translucent petals, curling orange stamens, violet stem leaves, and glowing pink pollen" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>FILTER / LP</span>
@@ -915,8 +935,8 @@
       </figure>
 
       <figure class="screen-card" data-group="filter" data-accent="violet">
-        <button type="button" class="screen-trigger" data-index="12" aria-label="Inspect FILTER / HP view">
-          <img class="screen-img" src="./screens/13-filter-hp.png" alt="FILTER HP retrofuture bioluminescent shaded jellyfish with flowing violet and rose tentacles and rising glowing bubbles" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="14" aria-label="Inspect FILTER / HP view">
+          <img class="screen-img" src="./screens/15-filter-hp.png" alt="FILTER HP retrofuture bioluminescent shaded jellyfish with flowing violet and rose tentacles and rising glowing bubbles" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>FILTER / HP</span>
@@ -925,8 +945,8 @@
       </figure>
 
       <figure class="screen-card" data-group="filter" data-accent="pink">
-        <button type="button" class="screen-trigger" data-index="13" aria-label="Inspect FILTER / BP view">
-          <img class="screen-img" src="./screens/14-filter-bp.png" alt="FILTER BP retrofuture airbrushed sculpted nose and corner-locked glossy pink parted lips responding to formant bandpass cutoff" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="15" aria-label="Inspect FILTER / BP view">
+          <img class="screen-img" src="./screens/16-filter-bp.png" alt="FILTER BP retrofuture airbrushed sculpted nose and corner-locked glossy pink parted lips responding to formant bandpass cutoff" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>FILTER / BP</span>
@@ -935,8 +955,8 @@
       </figure>
 
       <figure class="screen-card" data-group="filter" data-accent="violet">
-        <button type="button" class="screen-trigger" data-index="14" aria-label="Inspect FILTER / NOTCH view">
-          <img class="screen-img" src="./screens/15-filter-notch.png" alt="FILTER NOTCH retrofuture alien fingertip and five-finger human hand touching at a blazing violet cosmic halo and four-point star flare" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="16" aria-label="Inspect FILTER / NOTCH view">
+          <img class="screen-img" src="./screens/17-filter-notch.png" alt="FILTER NOTCH retrofuture alien fingertip and five-finger human hand touching at a blazing violet cosmic halo and four-point star flare" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>FILTER / NOTCH</span>
@@ -944,10 +964,10 @@
         </figcaption>
       </figure>
 
-      <!-- 16-19: TONE / FX -->
+      <!-- 18-21: TONE / FX -->
       <figure class="screen-card" data-group="tone" data-accent="orange">
-        <button type="button" class="screen-trigger" data-index="15" aria-label="Inspect TONE / EQ view">
-          <img class="screen-img" src="./screens/16-tone-eq.png" alt="TONE EQ view depicting three minimalist singing choir silhouettes representing Bass, Alto on a violet frequency slider, and Soprano" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="17" aria-label="Inspect TONE / EQ view">
+          <img class="screen-img" src="./screens/18-tone-eq.png" alt="TONE EQ view depicting three minimalist singing choir silhouettes representing Bass, Alto on a violet frequency slider, and Soprano" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / EQ</span>
@@ -956,8 +976,8 @@
       </figure>
 
       <figure class="screen-card" data-group="tone" data-accent="orange">
-        <button type="button" class="screen-trigger" data-index="16" aria-label="Inspect TONE / DLY Map view">
-          <img class="screen-img" src="./screens/17-tone-delay-map.png" alt="TONE DLY flat world map projection with dotted cyan airline flight route and a solid white bird carrying a cyan letter between cities" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="18" aria-label="Inspect TONE / DLY Map view">
+          <img class="screen-img" src="./screens/19-tone-delay-map.png" alt="TONE DLY flat world map projection with dotted cyan airline flight route and a solid white bird carrying a cyan letter between cities" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / DLY MAP</span>
@@ -966,8 +986,8 @@
       </figure>
 
       <figure class="screen-card" data-group="tone" data-accent="violet">
-        <button type="button" class="screen-trigger" data-index="17" aria-label="Inspect TONE / DLY Globe view">
-          <img class="screen-img" src="./screens/18-tone-delay-globe.png" alt="TONE DLY 3D spherical globe projection at 100 percent saturation with curved meridians, pink echo rings, white bird, and 3-bar battery readout" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="19" aria-label="Inspect TONE / DLY Globe view">
+          <img class="screen-img" src="./screens/20-tone-delay-globe.png" alt="TONE DLY 3D spherical globe projection at 100 percent saturation with curved meridians, pink echo rings, white bird, and 3-bar battery readout" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / DLY GLOBE</span>
@@ -976,8 +996,8 @@
       </figure>
 
       <figure class="screen-card" data-group="tone" data-accent="orange">
-        <button type="button" class="screen-trigger" data-index="18" aria-label="Inspect TONE / RVB view">
-          <img class="screen-img" src="./screens/19-tone-reverb.png" alt="TONE RVB 3D one-point perspective acoustic room with vintage hi-fi speaker, cyan sound wave arcs, sofa, and radiant violet ceiling bulb" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="20" aria-label="Inspect TONE / RVB view">
+          <img class="screen-img" src="./screens/21-tone-reverb.png" alt="TONE RVB 3D one-point perspective acoustic room with vintage hi-fi speaker, cyan sound wave arcs, sofa, and radiant violet ceiling bulb" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / RVB</span>
@@ -985,10 +1005,10 @@
         </figcaption>
       </figure>
 
-      <!-- 20-22: TAPE & SEQUENCER -->
+      <!-- 22-24: TAPE & SEQUENCER -->
       <figure class="screen-card" data-group="tape" data-accent="cyan">
-        <button type="button" class="screen-trigger" data-index="19" aria-label="Inspect TAPE / PLAY view">
-          <img class="screen-img" src="./screens/20-tape-play.png" alt="TAPE playback view with spinning orange and cyan cassette reels, four colored waveform lanes, and non-destructive FX SPACE overlay clip" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="21" aria-label="Inspect TAPE / PLAY view">
+          <img class="screen-img" src="./screens/22-tape-play.png" alt="TAPE playback view with spinning orange and cyan cassette reels, four colored waveform lanes, and non-destructive FX SPACE overlay clip" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TAPE / PLAY + FX</span>
@@ -997,8 +1017,8 @@
       </figure>
 
       <figure class="screen-card" data-group="tape" data-accent="red">
-        <button type="button" class="screen-trigger" data-index="20" aria-label="Inspect TAPE / REC view">
-          <img class="screen-img" src="./screens/21-tape-rec.png" alt="TAPE recording view with glowing vivid red cassette reels, red playhead needle, and Track 2 armed for punch-in recording" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="22" aria-label="Inspect TAPE / REC view">
+          <img class="screen-img" src="./screens/23-tape-rec.png" alt="TAPE recording view with glowing vivid red cassette reels, red playhead needle, and Track 2 armed for punch-in recording" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TAPE / REC</span>
@@ -1007,8 +1027,8 @@
       </figure>
 
       <figure class="screen-card" data-group="tape" data-accent="white">
-        <button type="button" class="screen-trigger" data-index="21" aria-label="Inspect Endless Sequencer view">
-          <img class="screen-img" src="./screens/22-seq-endless.png" alt="Endless Sequencer polyphonic view featuring a giant smooth Bubbler One numeral 8, chord indicator dots, transpose badge, and articulated vs tied step strip" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="23" aria-label="Inspect Endless Sequencer view">
+          <img class="screen-img" src="./screens/24-seq-endless.png" alt="Endless Sequencer polyphonic view featuring a giant smooth Bubbler One numeral 8, chord indicator dots, transpose badge, and articulated vs tied step strip" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>Endless Sequencer</span>
@@ -1016,10 +1036,10 @@
         </figcaption>
       </figure>
 
-      <!-- 23-30: LIBRARY, PROJECTS & SYSTEM -->
+      <!-- 25-32: LIBRARY, PROJECTS & SYSTEM -->
       <figure class="screen-card" data-group="system" data-accent="white">
-        <button type="button" class="screen-trigger" data-index="22" aria-label="Inspect MEM / PATCH view">
-          <img class="screen-img" src="./screens/23-mem-patch.png" alt="MEM PATCH library view listing factory and user synth, string, sampler, and drum patches with active and unsaved indicator dots" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="24" aria-label="Inspect MEM / PATCH view">
+          <img class="screen-img" src="./screens/25-mem-patch.png" alt="MEM PATCH library view listing factory and user synth, string, sampler, drum, and wavetable patches with active and unsaved indicator dots" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MEM / PATCH</span>
@@ -1028,8 +1048,8 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="orange">
-        <button type="button" class="screen-trigger" data-index="23" aria-label="Inspect MEM / SMP view">
-          <img class="screen-img" src="./screens/24-mem-sample.png" alt="MEM SMP sample bank listing Demo Kit and SD-saved user WAV recordings with duration readouts" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="25" aria-label="Inspect MEM / SMP view">
+          <img class="screen-img" src="./screens/26-mem-sample.png" alt="MEM SMP sample bank listing Demo Kit and SD-saved user WAV recordings with duration readouts" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MEM / SMP</span>
@@ -1038,8 +1058,8 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="leaf">
-        <button type="button" class="screen-trigger" data-index="24" aria-label="Inspect MEM / RAM view">
-          <img class="screen-img" src="./screens/25-mem-ram.png" alt="MEM RAM telemetry view displaying DDR2 tape pool and sample pool usage bars, SD readiness, auto-save status, and power state" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="26" aria-label="Inspect MEM / RAM view">
+          <img class="screen-img" src="./screens/27-mem-ram.png" alt="MEM RAM telemetry view displaying DDR2 tape pool and sample pool usage bars, SD readiness, auto-save status, and power state" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>MEM / RAM</span>
@@ -1048,8 +1068,8 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="violet">
-        <button type="button" class="screen-trigger" data-index="25" aria-label="Inspect PROJECT Hub view">
-          <img class="screen-img" src="./screens/26-project-hub.png" alt="PROJECT hub view for NIGHT_TAPE displaying 118 BPM, four colored track usage dots, SD status, and project management actions" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="27" aria-label="Inspect PROJECT Hub view">
+          <img class="screen-img" src="./screens/28-project-hub.png" alt="PROJECT hub view for NIGHT_TAPE displaying 118 BPM, four colored track usage dots, SD status, and project management actions" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>PROJECT</span>
@@ -1058,8 +1078,8 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="violet">
-        <button type="button" class="screen-trigger" data-index="26" aria-label="Inspect PROJECT / SWITCH view">
-          <img class="screen-img" src="./screens/27-project-switch.png" alt="PROJECT SWITCH browser listing New Project and saved multi-track project slots with colored track dots" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="28" aria-label="Inspect PROJECT / SWITCH view">
+          <img class="screen-img" src="./screens/29-project-switch.png" alt="PROJECT SWITCH browser listing New Project and saved multi-track project slots with colored track dots" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>PROJECT / SWITCH</span>
@@ -1068,8 +1088,8 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="cyan">
-        <button type="button" class="screen-trigger" data-index="27" aria-label="Inspect SETUP view">
-          <img class="screen-img" src="./screens/28-setup.png" alt="SETUP view showing direct 5-encoder controls for Tempo, Aux/Mic gain, MIDI Channel, Velocity response curve preview, Auto Save, and live DSP telemetry" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="29" aria-label="Inspect SETUP view">
+          <img class="screen-img" src="./screens/30-setup.png" alt="SETUP view showing direct 5-encoder controls for Tempo, Aux/Mic gain, MIDI Channel, Velocity response curve preview, Auto Save, and live DSP telemetry" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>SETUP</span>
@@ -1078,8 +1098,8 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="amber">
-        <button type="button" class="screen-trigger" data-index="28" aria-label="Inspect METRONOME overlay">
-          <img class="screen-img" src="./screens/29-popup-metronome.png" alt="METRONOME overlay floating over the Tape view with amber border and direct TYPE, A, B, C, D controls for Click, BPM, Count-in, Snap, and Volume" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="30" aria-label="Inspect METRONOME overlay">
+          <img class="screen-img" src="./screens/31-popup-metronome.png" alt="METRONOME overlay floating over the Tape view with amber border and direct TYPE, A, B, C, D controls for Click, BPM, Count-in, Snap, and Volume" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>METRONOME</span>
@@ -1088,8 +1108,8 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="cyan">
-        <button type="button" class="screen-trigger" data-index="29" aria-label="Inspect SHUTTING DOWN screen">
-          <img class="screen-img" src="./screens/30-shutdown.png" alt="SHUTTING DOWN minimalist screen with a cyan and white power icon centered above SHUTTING DOWN and SAVING STATE" width="480" height="640" loading="lazy">
+        <button type="button" class="screen-trigger" data-index="31" aria-label="Inspect SHUTTING DOWN screen">
+          <img class="screen-img" src="./screens/32-shutdown.png" alt="SHUTTING DOWN minimalist screen with a cyan and white power icon centered above SHUTTING DOWN and SAVING STATE" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
           <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>SHUTTING DOWN</span>
@@ -1135,7 +1155,7 @@
 
         <div class="lb-nav">
           <button type="button" class="lb-nav-btn" id="lb-prev" aria-label="Previous screen">← PREV</button>
-          <span class="lb-counter" id="lb-counter">01 / 30</span>
+          <span class="lb-counter" id="lb-counter">01 / 32</span>
           <button type="button" class="lb-nav-btn" id="lb-next" aria-label="Next screen">NEXT →</button>
         </div>
       </div>
@@ -1149,32 +1169,34 @@
         { title: "ENGINE / STR",      hw: "BTN 1 · ENGINE",   accent: "cyan",   src: "./screens/02-engine-string.png",   knobs: ["BOW",   "DAMP",  "BODY",  "TONE"],   desc: "Physically-modeled string instrument ranging from plucked acoustics to sustained bowing, with damping, body resonance, and brightness controls." },
         { title: "ENGINE / SMP",      hw: "BTN 1 · ENGINE",   accent: "cyan",   src: "./screens/03-engine-sampler.png",  knobs: ["STRT",  "END",   "TUNE",  "LOOP"],   desc: "Record from USB-C, 3.5 mm Aux/Mic, or the 4-track tape, set start and end points, tune chromatically across the keyboard, and toggle looping." },
         { title: "ENGINE / DRM",      hw: "BTN 1 · ENGINE",   accent: "cyan",   src: "./screens/04-engine-drum.png",     knobs: ["STRT",  "END",   "PTCH",  "GAIN"],   desc: "Map up to 37 slices of a sample across the keyboard, adjusting each key's start point, end point, pitch, and gain independently." },
-        { title: "LAYER / A",         hw: "BTN 2 · SHAPE",    accent: "cyan",   src: "./screens/05-layer-wave.png",      knobs: ["WAVE",  "OCT",   "DET",   "SHP"],    desc: "Shape each oscillator layer individually—choose sine, triangle, saw, square, sub, or noise, then adjust octave, semitone offset, detune, and pulse width." },
-        { title: "STR BODY",          hw: "BTN 2 · SHAPE",    accent: "pink",   src: "./screens/06-layer-str-body.png",  knobs: ["BOW",   "DAMP",  "BODY",  "TONE"],   desc: "Fine-tune the physical string's bow pressure, string damping, acoustic body resonance, and high-frequency overtones." },
-        { title: "SMP MODE",          hw: "BTN 2 · SHAPE",    accent: "violet", src: "./screens/07-layer-smp-mode.png",  knobs: ["STRT",  "END",   "DIR",   "WARP"],   desc: "Trim sample bounds, flip playback between forward and reverse, and switch between constant-speed pitch shifting (WARP) or classic tape repitch." },
-        { title: "SLICE",             hw: "BTN 2 · SHAPE",    accent: "orange", src: "./screens/08-layer-slice.png",     knobs: ["STRT",  "END",   "PTCH",  "GAIN"],   desc: "Zoom in on the last played drum key to tighten its slice boundaries, pitch, and level." },
-        { title: "MOTION / AMP",      hw: "BTN 3 · MOTION",   accent: "amber",  src: "./screens/09-motion-amp.png",      knobs: ["ATK",   "DEC",   "SUS",   "REL"],    desc: "Shape volume over time with attack, decay, sustain, and release controls." },
-        { title: "MOTION / MOD",      hw: "BTN 3 · MOTION",   accent: "amber",  src: "./screens/10-motion-mod.png",      knobs: ["ATK",   "DEC",   "SUS",   "AMT"],    desc: "Envelope generator that modulates cutoff, resonance, pitch, wave shape, layer balance, or pan over the duration of each note." },
-        { title: "MOTION / LFO",      hw: "BTN 3 · MOTION",   accent: "leaf",   src: "./screens/11-motion-lfo.png",      knobs: ["RATE",  "AMT",   "WAVE",  "TGT"],    desc: "Low-frequency oscillator with adjustable rate, bipolar depth, waveform, and modulation target." },
-        { title: "FILTER / LP",       hw: "BTN 4 · FILTER",   accent: "cyan",   src: "./screens/12-filter-lp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Low-pass filter that rolls off high frequencies, with resonance, saturation drive, and keyboard tracking." },
-        { title: "FILTER / HP",       hw: "BTN 4 · FILTER",   accent: "violet", src: "./screens/13-filter-hp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "High-pass filter that cuts low end, with resonance, saturation drive, and keyboard tracking." },
-        { title: "FILTER / BP",       hw: "BTN 4 · FILTER",   accent: "pink",   src: "./screens/14-filter-bp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Band-pass filter that isolates a frequency band around cutoff, with resonance, drive, and keyboard tracking." },
-        { title: "FILTER / NOTCH",    hw: "BTN 4 · FILTER",   accent: "violet", src: "./screens/15-filter-notch.png",    knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Notch filter that carves a narrow dip at the cutoff frequency, with resonance, drive, and keyboard tracking." },
-        { title: "TONE / EQ",         hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/16-tone-eq.png",         knobs: ["LOW",   "MID",   "HIGH",  "FREQ"],   desc: "Three-band EQ with low shelf, sweepable mid band, and high shelf stored per engine and patch." },
-        { title: "TONE / DLY MAP",    hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/17-tone-delay-map.png",  knobs: ["MIX",   "MS",    "FDBK",  "SAT"],    desc: "Stereo echo effect with wet/dry mix, delay time, feedback, and tape saturation." },
-        { title: "TONE / DLY GLOBE",  hw: "BTN 7 · TONE",     accent: "violet", src: "./screens/18-tone-delay-globe.png",knobs: ["MIX",   "MS",    "FDBK",  "SAT"],    desc: "Delay with tape saturation turned up to add warmth and grit to the repeats." },
-        { title: "TONE / RVB",        hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/19-tone-reverb.png",     knobs: ["RVB",   "SIZE",  "SAT",   "OUT"],    desc: "Stereo reverb with wet/dry mix, room size, tape saturation, and master output gain." },
-        { title: "TAPE / PLAY + FX",  hw: "LOOP · TAPE",      accent: "cyan",   src: "./screens/20-tape-play.png",       knobs: ["MIX",   "TIM",   "FB",    "TON"],    desc: "4-track non-destructive tape recorder with clip splitting, copy/paste, per-clip speed/gain/pan, and timeline FX blocks (Speed, Vol, Grain, Filter, Crush, Space)." },
-        { title: "TAPE / REC",        hw: "LOOP · RECORD",    accent: "red",    src: "./screens/21-tape-rec.png",        knobs: ["SPD",   "VOL",   "POS",   "LOOP"],   desc: "Punch-in or count-in recording onto any of the four tape tracks; releasing a held track button or tapping OK stops both recording and transport." },
-        { title: "Endless Sequencer", hw: "PTN · SEQUENCER",  accent: "white",  src: "./screens/22-seq-endless.png",     knobs: ["RATE",  "SWNG",  "GATE",  "BPM"],    desc: "Polyphonic step sequencer—play notes or chords onto each step, extend notes with ties, add rests, and transpose live from the keyboard." },
-        { title: "MEM / PATCH",       hw: "MEM · LIBRARY",    accent: "white",  src: "./screens/23-mem-patch.png",       knobs: ["OK:LD", "X:DEL", "Y:REN", "SAVE"],   desc: "Browse, load, rename, delete, or save up to 14 patches; sampler and drum patches automatically bundle their own WAV audio on the SD card." },
-        { title: "MEM / SMP",         hw: "MEM · LIBRARY",    accent: "orange", src: "./screens/24-mem-sample.png",      knobs: ["OK:LD", "X:DEL", "Y:REN", "SAVE"],   desc: "Load, save, rename, or delete recorded WAV samples on the SD card alongside the built-in demo drum kit." },
-        { title: "MEM / RAM",         hw: "MEM · TELEMETRY",  accent: "leaf",   src: "./screens/25-mem-ram.png",         knobs: ["TAPE",  "SMP",   "SD",    "PWR"],    desc: "Check remaining tape and sample memory, SD card status, auto-save state, and battery or AC power status." },
-        { title: "PROJECT",           hw: "BTN 6 · PROJECT",  accent: "violet", src: "./screens/26-project-hub.png",     knobs: ["UP/DN", "OK",    "SAVE",  "WAV"],    desc: "Save, retitle, switch, export a 48 kHz stereo WAV mixdown, or delete the active multi-track project." },
-        { title: "PROJECT / SWITCH",  hw: "BTN 6 · PROJECT",  accent: "violet", src: "./screens/27-project-switch.png",  knobs: ["OK",    "X:DEL", "Y:REN", "+NEW"],   desc: "Switch between saved 4-track projects on the SD card or start a blank project." },
-        { title: "SETUP",             hw: "BTN 5 · SYSTEM",   accent: "cyan",   src: "./screens/28-setup.png",           knobs: ["AUX",   "MIDI",  "VEL",   "AUTO"],   desc: "Direct per-knob controls for tempo, Aux/Mic preamp gain and live monitoring, MIDI channel, keyboard velocity curve, and auto-save on shutdown." },
-        { title: "METRONOME",         hw: "METRO · OVERLAY",  accent: "amber",  src: "./screens/29-popup-metronome.png", knobs: ["BPM",   "COUNT", "SNAP",  "VOL"],    desc: "Toggle the click track, set BPM, choose count-in length, toggle tape snap, and adjust metronome volume." },
-        { title: "SHUTTING DOWN",     hw: "POWER · SHUTDOWN", accent: "cyan",   src: "./screens/30-shutdown.png",        knobs: ["AUDIO", "LEDS",  "SD",    "LATCH"],  desc: "Mutes audio, saves your active project, tape, pattern, patch, settings, and live sample to SD, and powers off cleanly." }
+        { title: "ENGINE / WAVE",     hw: "BTN 1 · ENGINE",   accent: "cyan",   src: "./screens/05-engine-wavetable.png",knobs: ["TBL",   "POS",   "DET",   "SUB"],    desc: "Wavetable synth with 64-frame morphing, stereo unison detune, and a -1 octave sub oscillator. Includes 16 built-in tables and loads all 40 stock ELZ_1 Play tables directly from Sonicware's update files on SD." },
+        { title: "LAYER / A",         hw: "BTN 2 · SHAPE",    accent: "cyan",   src: "./screens/06-layer-wave.png",      knobs: ["WAVE",  "OCT",   "DET",   "SHP"],    desc: "Shape each oscillator layer individually—choose sine, triangle, saw, square, sub, or noise, then adjust octave, semitone offset, detune, and pulse width." },
+        { title: "STR BODY",          hw: "BTN 2 · SHAPE",    accent: "pink",   src: "./screens/07-layer-str-body.png",  knobs: ["BOW",   "DAMP",  "BODY",  "TONE"],   desc: "Fine-tune the physical string's bow pressure, string damping, acoustic body resonance, and high-frequency overtones." },
+        { title: "SMP MODE",          hw: "BTN 2 · SHAPE",    accent: "violet", src: "./screens/08-layer-smp-mode.png",  knobs: ["STRT",  "END",   "DIR",   "WARP"],   desc: "Trim sample bounds, flip playback between forward and reverse, and switch between constant-speed pitch shifting (WARP) or classic tape repitch." },
+        { title: "SLICE",             hw: "BTN 2 · SHAPE",    accent: "orange", src: "./screens/09-layer-slice.png",     knobs: ["STRT",  "END",   "PTCH",  "GAIN"],   desc: "Zoom in on the last played drum key to tighten its slice boundaries, pitch, and level." },
+        { title: "WT MORPH",          hw: "BTN 2 · SHAPE",    accent: "pink",   src: "./screens/10-layer-wt-morph.png",  knobs: ["TBL B", "POS B", "MIX",   "WARP"],   desc: "Crossfade between two independent wavetables, set Table B's morph position, bend waveform symmetry with phase warp, or hold FN+D to shift octave." },
+        { title: "MOTION / AMP",      hw: "BTN 3 · MOTION",   accent: "amber",  src: "./screens/11-motion-amp.png",      knobs: ["ATK",   "DEC",   "SUS",   "REL"],    desc: "Shape volume over time with attack, decay, sustain, and release controls." },
+        { title: "MOTION / MOD",      hw: "BTN 3 · MOTION",   accent: "amber",  src: "./screens/12-motion-mod.png",      knobs: ["ATK",   "DEC",   "SUS",   "AMT"],    desc: "Envelope generator that modulates cutoff, resonance, pitch, wave shape, layer balance, or pan over the duration of each note." },
+        { title: "MOTION / LFO",      hw: "BTN 3 · MOTION",   accent: "leaf",   src: "./screens/13-motion-lfo.png",      knobs: ["RATE",  "AMT",   "WAVE",  "TGT"],    desc: "Low-frequency oscillator with adjustable rate, bipolar depth, waveform, and modulation target." },
+        { title: "FILTER / LP",       hw: "BTN 4 · FILTER",   accent: "cyan",   src: "./screens/14-filter-lp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Low-pass filter that rolls off high frequencies, with resonance, saturation drive, and keyboard tracking." },
+        { title: "FILTER / HP",       hw: "BTN 4 · FILTER",   accent: "violet", src: "./screens/15-filter-hp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "High-pass filter that cuts low end, with resonance, saturation drive, and keyboard tracking." },
+        { title: "FILTER / BP",       hw: "BTN 4 · FILTER",   accent: "pink",   src: "./screens/16-filter-bp.png",       knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Band-pass filter that isolates a frequency band around cutoff, with resonance, drive, and keyboard tracking." },
+        { title: "FILTER / NOTCH",    hw: "BTN 4 · FILTER",   accent: "violet", src: "./screens/17-filter-notch.png",    knobs: ["CUT",   "RES",   "DRV",   "KEY"],    desc: "Notch filter that carves a narrow dip at the cutoff frequency, with resonance, drive, and keyboard tracking." },
+        { title: "TONE / EQ",         hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/18-tone-eq.png",         knobs: ["LOW",   "MID",   "HIGH",  "FREQ"],   desc: "Three-band EQ with low shelf, sweepable mid band, and high shelf stored per engine and patch." },
+        { title: "TONE / DLY MAP",    hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/19-tone-delay-map.png",  knobs: ["MIX",   "MS",    "FDBK",  "SAT"],    desc: "Stereo echo effect with wet/dry mix, delay time, feedback, and tape saturation." },
+        { title: "TONE / DLY GLOBE",  hw: "BTN 7 · TONE",     accent: "violet", src: "./screens/20-tone-delay-globe.png",knobs: ["MIX",   "MS",    "FDBK",  "SAT"],    desc: "Delay with tape saturation turned up to add warmth and grit to the repeats." },
+        { title: "TONE / RVB",        hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/21-tone-reverb.png",     knobs: ["RVB",   "SIZE",  "SAT",   "OUT"],    desc: "Stereo reverb with wet/dry mix, room size, tape saturation, and master output gain." },
+        { title: "TAPE / PLAY + FX",  hw: "LOOP · TAPE",      accent: "cyan",   src: "./screens/22-tape-play.png",       knobs: ["MIX",   "TIM",   "FB",    "TON"],    desc: "4-track non-destructive tape recorder with clip splitting, copy/paste, per-clip speed/gain/pan, and timeline FX blocks (Speed, Vol, Grain, Filter, Crush, Space)." },
+        { title: "TAPE / REC",        hw: "LOOP · RECORD",    accent: "red",    src: "./screens/23-tape-rec.png",        knobs: ["SPD",   "VOL",   "POS",   "LOOP"],   desc: "Punch-in or count-in recording onto any of the four tape tracks; releasing a held track button or tapping OK stops both recording and transport." },
+        { title: "Endless Sequencer", hw: "PTN · SEQUENCER",  accent: "white",  src: "./screens/24-seq-endless.png",     knobs: ["RATE",  "SWNG",  "GATE",  "BPM"],    desc: "Polyphonic step sequencer—play notes or chords onto each step, extend notes with ties, add rests, and transpose live from the keyboard." },
+        { title: "MEM / PATCH",       hw: "MEM · LIBRARY",    accent: "white",  src: "./screens/25-mem-patch.png",       knobs: ["OK:LD", "X:DEL", "Y:REN", "SAVE"],   desc: "Browse, load, rename, delete, or save up to 18 patches; sampler and drum patches automatically bundle their own WAV audio on the SD card." },
+        { title: "MEM / SMP",         hw: "MEM · LIBRARY",    accent: "orange", src: "./screens/26-mem-sample.png",      knobs: ["OK:LD", "X:DEL", "Y:REN", "SAVE"],   desc: "Load, save, rename, or delete recorded WAV samples on the SD card alongside the built-in demo drum kit." },
+        { title: "MEM / RAM",         hw: "MEM · TELEMETRY",  accent: "leaf",   src: "./screens/27-mem-ram.png",         knobs: ["TAPE",  "SMP",   "SD",    "PWR"],    desc: "Check remaining tape and sample memory, SD card status, auto-save state, and battery or AC power status." },
+        { title: "PROJECT",           hw: "BTN 6 · PROJECT",  accent: "violet", src: "./screens/28-project-hub.png",     knobs: ["UP/DN", "OK",    "SAVE",  "WAV"],    desc: "Save, retitle, switch, export a 48 kHz stereo WAV mixdown, or delete the active multi-track project." },
+        { title: "PROJECT / SWITCH",  hw: "BTN 6 · PROJECT",  accent: "violet", src: "./screens/29-project-switch.png",  knobs: ["OK",    "X:DEL", "Y:REN", "+NEW"],   desc: "Switch between saved 4-track projects on the SD card or start a blank project." },
+        { title: "SETUP",             hw: "BTN 5 · SYSTEM",   accent: "cyan",   src: "./screens/30-setup.png",           knobs: ["AUX",   "MIDI",  "VEL",   "AUTO"],   desc: "Direct per-knob controls for tempo, Aux/Mic preamp gain and live monitoring, MIDI channel, keyboard velocity curve, and auto-save on shutdown." },
+        { title: "METRONOME",         hw: "METRO · OVERLAY",  accent: "amber",  src: "./screens/31-popup-metronome.png", knobs: ["BPM",   "COUNT", "SNAP",  "VOL"],    desc: "Toggle the click track, set BPM, choose count-in length, toggle tape snap, and adjust metronome volume." },
+        { title: "SHUTTING DOWN",     hw: "POWER · SHUTDOWN", accent: "cyan",   src: "./screens/32-shutdown.png",        knobs: ["AUDIO", "LEDS",  "SD",    "LATCH"],  desc: "Mutes audio, saves your active project, tape, pattern, patch, settings, and live sample to SD, and powers off cleanly." }
       ];
 
       const grid = document.getElementById("gallery-grid");
