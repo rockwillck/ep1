@@ -169,8 +169,6 @@ Press **5** for Setup. Each encoder owns one setting directly—no cursor scroll
 | **AUX IN / HP / LINE OUT** | Stereo 3.5 mm Aux In (`0 dB` line level and live thru by default), stereo Headphones with automatic plug detect, and stereo Line Out L/R. |
 | **SYNC IN / OUT** | Analog 2 PPQN clock. Incoming pulses lock BPM automatically; Sync Out pulses whenever Tape, Sequencer, or Metronome is running. |
 
-Battery / AC status sits at the top right of every screen—a cyan plug when running on AC power, or a 4-bar battery icon on batteries.
-
 ## Repository
 Much of the work on EP1 OS was reverse engineering the ELZ_1 Play. The instrument has no signing or cryptographic signatures, so it was just a matter of mapping hardware to their respective codes and figuring out how to load the firmware using the built-in bootloader. A full hardware map is in `docs/hardware_map.md`.
 
