@@ -286,6 +286,137 @@ extern "C" int elz_sd_stream_contents_wt24(char out_names[24][16], int16_t* out_
     return 0;
 }
 
+/* ==================== USER SERUM `.WAV` WAVETABLE SCANNER (sd_sim/WaveTableData/) ==================== */
+
+static char g_sim_user_wt_paths[64][384];
+static int  g_sim_user_wt_path_cnt = 0;
+
+static uint32_t sim_fnv1a_ci(uint32_t h, const char* s) {
+    while (s && *s) {
+        char c = *s++;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
+        h ^= (uint32_t)(uint8_t)c;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static uint32_t sim_fnv1a_u32(uint32_t h, uint32_t v) {
+    for (int i = 0; i < 4; i++) {
+        h ^= (v >> (i * 8)) & 0xFFu;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static bool sim_ends_with_wav_ci(const char* s) {
+    size_t n = strlen(s);
+    if (n < 5) return false;
+    return (s[n - 4] == '.') &&
+           (s[n - 3] == 'w' || s[n - 3] == 'W') &&
+           (s[n - 2] == 'a' || s[n - 2] == 'A') &&
+           (s[n - 1] == 'v' || s[n - 1] == 'V');
+}
+
+static void sim_scan_wt_dir(const char* dir_path, const char* rel_prefix, int depth,
+                            elz_sd_wt_entry_t* out_entries, int max_entries, int* io_cnt) {
+    char pat[384];
+    snprintf(pat, sizeof(pat), "%s/*", dir_path);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+
+    do {
+        const char* nm = fd.cFileName;
+        if (nm[0] == '.' || nm[0] == '\0') continue;
+        if (fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) continue;
+
+        char full[384];
+        snprintf(full, sizeof(full), "%s/%s", dir_path, nm);
+
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth == 0) {
+                char sub_rel[256];
+                snprintf(sub_rel, sizeof(sub_rel), "%s%s/", rel_prefix, nm);
+                sim_scan_wt_dir(full, sub_rel, 1, out_entries, max_entries, io_cnt);
+            }
+            continue;
+        }
+        if (fd.nFileSizeHigh != 0 || fd.nFileSizeLow < 64u || fd.nFileSizeLow > 7340032u) continue;
+        if (!sim_ends_with_wav_ci(nm)) continue;
+        if (*io_cnt >= max_entries || g_sim_user_wt_path_cnt >= 64) continue;
+
+        int pidx = g_sim_user_wt_path_cnt++;
+        snprintf(g_sim_user_wt_paths[pidx], sizeof(g_sim_user_wt_paths[pidx]), "%s", full);
+
+        elz_sd_wt_entry_t* e = &out_entries[*io_cnt];
+        sim_clean_wt_name(e->name, (const uint8_t*)nm, (uint32_t)strlen(nm));
+        if (!e->name[0]) { e->name[0] = 'W'; e->name[1] = 'T'; e->name[2] = '\0'; }
+        e->file_size  = fd.nFileSizeLow;
+        e->dir_handle = (uint32_t)pidx;
+        uint32_t nh = sim_fnv1a_ci(2166136261u, rel_prefix);
+        e->name_hash = sim_fnv1a_ci(nh, nm);
+        (*io_cnt)++;
+    } while (FindNextFileA(h, &fd));
+
+    FindClose(h);
+}
+
+extern "C" int elz_sd_list_user_wt_wavs(elz_sd_wt_entry_t* out_entries, int max_entries,
+                                        int* out_count, uint32_t* out_sig_hash) {
+    if (out_count)    *out_count    = 0;
+    if (out_sig_hash) *out_sig_hash = 0u;
+    if (!out_entries || max_entries <= 0) return -1;
+    if (!g_sim_mounted) elz_sd_mount();
+
+    g_sim_user_wt_path_cnt = 0;
+    int cnt = 0;
+    static const char* const FOLDERS[3] = {"WaveTableData", "WAVETABLES", "WT"};
+    for (int f = 0; f < 3 && cnt < max_entries; f++) {
+        char dpath[256];
+        snprintf(dpath, sizeof(dpath), "build/desktop/sd_sim/%s", FOLDERS[f]);
+        DWORD attr = GetFileAttributesA(dpath);
+        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            char pref[64];
+            snprintf(pref, sizeof(pref), "%s/", FOLDERS[f]);
+            sim_scan_wt_dir(dpath, pref, 0, out_entries, max_entries, &cnt);
+        }
+    }
+
+    for (int i = 1; i < cnt; i++) {
+        elz_sd_wt_entry_t key = out_entries[i];
+        int j = i - 1;
+        while (j >= 0) {
+            int cmp = strcmp(out_entries[j].name, key.name);
+            if (cmp < 0 || (cmp == 0 && out_entries[j].name_hash <= key.name_hash)) break;
+            out_entries[j + 1] = out_entries[j];
+            j--;
+        }
+        out_entries[j + 1] = key;
+    }
+
+    uint32_t sig = sim_fnv1a_u32(2166136261u, (uint32_t)cnt);
+    for (int i = 0; i < cnt; i++) {
+        sig = sim_fnv1a_u32(sig, out_entries[i].name_hash);
+        sig = sim_fnv1a_u32(sig, out_entries[i].file_size);
+    }
+    if (out_count)    *out_count    = cnt;
+    if (out_sig_hash) *out_sig_hash = sig;
+    return 0;
+}
+
+extern "C" int elz_sd_read_user_wt_wav(const elz_sd_wt_entry_t* entry, void* dst, uint32_t max_bytes, uint32_t* out_size) {
+    if (!entry || !dst || entry->dir_handle >= (uint32_t)g_sim_user_wt_path_cnt) return -1;
+    if (entry->file_size < 64u || entry->file_size > max_bytes) return -2;
+    FILE* f = fopen(g_sim_user_wt_paths[entry->dir_handle], "rb");
+    if (!f) return -3;
+    uint32_t rd = (uint32_t)fread(dst, 1, entry->file_size, f);
+    fclose(f);
+    if (rd != entry->file_size) return -4;
+    if (out_size) *out_size = rd;
+    return 0;
+}
+
 extern "C" void elz_hw_set_aux_gain(float /*gain01*/) {
     /* No-op on Desktop Simulator */
 }

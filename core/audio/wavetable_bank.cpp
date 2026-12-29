@@ -5,12 +5,15 @@
 
 namespace elz {
 
-/* Runtime DDR2 Wavetable RAM Bank (640 KiB in .far BSS -> 0 bytes in ELZBOOT.BIN!) */
+/* Runtime DDR2 Wavetable RAM Bank (~1.55 MiB in .far BSS -> 0 bytes in ELZBOOT.BIN!) */
 int16_t WavetableBank::tables_[WT_MAX_TABLES][WT_NUM_FRAMES][WT_FRAME_LEN];
 char    WavetableBank::names_[WT_MAX_TABLES][16];
-int     WavetableBank::count_        = WT_FALLBACK_TABLES;
-bool    WavetableBank::has_contents_ = false;
-bool    WavetableBank::has_waldorf_  = false;
+int     WavetableBank::count_         = WT_FALLBACK_TABLES;
+bool    WavetableBank::has_contents_  = false;
+bool    WavetableBank::has_waldorf_   = false;
+int     WavetableBank::waldorf_start_ = -1;
+int     WavetableBank::user_start_    = -1;
+int     WavetableBank::user_count_    = 0;
 
 static const char* const FALLBACK_NAMES[WT_FALLBACK_TABLES] = {
     "RESO SWEEP",   /* 0: Resonant spectral peak sweep */
@@ -44,15 +47,22 @@ static void set_clean_name(char dst[16], const char* src) {
     dst[out] = '\0';
 }
 
+static inline uint16_t rd16_le(const uint8_t* p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
 static inline uint32_t rd32_le(const uint8_t* p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
 void WavetableBank::init_fallback() {
-    has_contents_ = false;
-    has_waldorf_  = false;
-    count_        = WT_FALLBACK_TABLES;
+    has_contents_  = false;
+    has_waldorf_   = false;
+    waldorf_start_ = -1;
+    user_start_    = -1;
+    user_count_    = 0;
+    count_         = WT_FALLBACK_TABLES;
     float tmp[WT_FRAME_LEN];
     const float TWO_PI_N = dsp::TWO_PI / (float)WT_FRAME_LEN;
 
@@ -259,9 +269,12 @@ void WavetableBank::init_fallback() {
 }
 
 void WavetableBank::begin_oem_load() {
-    count_        = 0;
-    has_contents_ = false;
-    has_waldorf_  = false;
+    count_         = 0;
+    has_contents_  = false;
+    has_waldorf_   = false;
+    waldorf_start_ = -1;
+    user_start_    = -1;
+    user_count_    = 0;
 }
 
 bool WavetableBank::append_contents_tables(const char names[WT_CONTENTS_TABLES][16],
@@ -368,6 +381,7 @@ bool WavetableBank::append_from_pwdd_wtls(const uint8_t* data, uint32_t size) {
         }
     }
 
+    waldorf_start_ = count_;
     count_ += WT_PWDD_TABLES;
     has_waldorf_ = true;
     return true;
@@ -375,6 +389,228 @@ bool WavetableBank::append_from_pwdd_wtls(const uint8_t* data, uint32_t size) {
 
 void WavetableBank::finish_oem_load() {
     if (count_ <= 0) init_fallback();
+}
+
+static float read_wav_mono_sample(const uint8_t* data, uint32_t sample_idx,
+                                  uint16_t audio_fmt, uint16_t channels, uint16_t bps) {
+    const uint32_t bps_bytes = (uint32_t)(bps >> 3);
+    const uint8_t* p = data + sample_idx * (uint32_t)channels * bps_bytes;
+    float sum = 0.0f;
+    for (uint16_t ch = 0; ch < channels; ch++) {
+        const uint8_t* cp = p + (uint32_t)ch * bps_bytes;
+        float v = 0.0f;
+        if (audio_fmt == 3u && bps == 32u) {
+            uint32_t u = rd32_le(cp);
+            memcpy(&v, &u, sizeof(float));
+            if (!(v >= -100.0f && v <= 100.0f)) v = 0.0f; /* guard NaN/Inf safely */
+        } else if (audio_fmt == 1u && bps == 16u) {
+            int16_t s = (int16_t)rd16_le(cp);
+            v = (float)s * (1.0f / 32768.0f);
+        } else if (audio_fmt == 1u && bps == 24u) {
+            int32_t s = ((int32_t)cp[0] << 8) | ((int32_t)cp[1] << 16) | ((int32_t)cp[2] << 24);
+            v = (float)(s >> 8) * (1.0f / 8388608.0f);
+        } else if (audio_fmt == 1u && bps == 32u) {
+            int32_t s = (int32_t)rd32_le(cp);
+            v = (float)s * (1.0f / 2147483648.0f);
+        }
+        sum += v;
+    }
+    return (channels > 1u) ? (sum * 0.5f) : sum;
+}
+
+static void resample_wav_frame_128(const uint8_t* data, uint32_t frame_start_sample, uint32_t frame_len,
+                                   uint16_t audio_fmt, uint16_t channels, uint16_t bps,
+                                   float out128[WT_FRAME_LEN]) {
+    if (frame_len >= (uint32_t)WT_FRAME_LEN && (frame_len % (uint32_t)WT_FRAME_LEN) == 0u) {
+        /* Exact anti-aliased box-average decimation (handles Serum 2048/1024/512/256/128!) */
+        const uint32_t ratio = frame_len / (uint32_t)WT_FRAME_LEN;
+        const float inv_r = 1.0f / (float)ratio;
+        for (int i = 0; i < WT_FRAME_LEN; i++) {
+            float acc = 0.0f;
+            const uint32_t base = frame_start_sample + (uint32_t)i * ratio;
+            for (uint32_t k = 0u; k < ratio; k++) {
+                acc += read_wav_mono_sample(data, base + k, audio_fmt, channels, bps);
+            }
+            out128[i] = acc * inv_r;
+        }
+    } else {
+        /* Arbitrary frame length (e.g. 600-sample AKWF single-cycle): clean linear interpolation */
+        const float step = (float)frame_len / (float)WT_FRAME_LEN;
+        for (int i = 0; i < WT_FRAME_LEN; i++) {
+            float pos = (float)i * step;
+            uint32_t i0 = (uint32_t)pos;
+            if (i0 >= frame_len) i0 = frame_len - 1u;
+            uint32_t i1 = (i0 + 1u < frame_len) ? (i0 + 1u) : 0u;
+            float frac = pos - (float)i0;
+            float a = read_wav_mono_sample(data, frame_start_sample + i0, audio_fmt, channels, bps);
+            float b = read_wav_mono_sample(data, frame_start_sample + i1, audio_fmt, channels, bps);
+            out128[i] = a + frac * (b - a);
+        }
+    }
+}
+
+bool WavetableBank::decode_serum_wav(const uint8_t* wav_data, uint32_t wav_size,
+                                     int16_t out_pcm[WT_NUM_FRAMES * WT_FRAME_LEN]) {
+    if (!wav_data || !out_pcm || wav_size < 44u) return false;
+    if (wav_data[0] != 'R' || wav_data[1] != 'I' || wav_data[2] != 'F' || wav_data[3] != 'F') return false;
+    if (wav_data[8] != 'W' || wav_data[9] != 'A' || wav_data[10] != 'V' || wav_data[11] != 'E') return false;
+
+    uint16_t audio_fmt = 0u, channels = 0u, bps = 0u;
+    uint32_t clm_frame_len = 0u;
+    const uint8_t* pcm_ptr = nullptr;
+    uint32_t pcm_bytes = 0u;
+
+    uint32_t pos = 12u;
+    while (pos + 8u <= wav_size) {
+        const uint8_t* cid = wav_data + pos;
+        uint32_t csz = rd32_le(wav_data + pos + 4u);
+        uint32_t pay_off = pos + 8u;
+        uint32_t avail = (pay_off <= wav_size) ? (wav_size - pay_off) : 0u;
+        if (csz < avail) avail = csz;
+        const uint8_t* pay = wav_data + pay_off;
+
+        if (cid[0] == 'f' && cid[1] == 'm' && cid[2] == 't' && cid[3] == ' ' && avail >= 16u) {
+            audio_fmt = rd16_le(pay + 0u);
+            channels  = rd16_le(pay + 2u);
+            bps       = rd16_le(pay + 14u);
+            if (audio_fmt == 0xFFFEu && avail >= 40u) {
+                audio_fmt = rd16_le(pay + 24u); /* WAVE_FORMAT_EXTENSIBLE SubFormat (1=PCM, 3=Float) */
+            }
+        } else if (cid[0] == 'c' && cid[1] == 'l' && cid[2] == 'm' && cid[3] == ' ' && avail >= 6u) {
+            /* Xfer Serum metadata chunk: "<!>2048 00000000 wavetable (xferrecords.com)" */
+            if (pay[0] == '<' && pay[1] == '!' && pay[2] == '>') {
+                uint32_t val = 0u;
+                for (uint32_t i = 3u; i < avail && pay[i] >= '0' && pay[i] <= '9'; i++) {
+                    val = val * 10u + (uint32_t)(pay[i] - '0');
+                    if (val > 65536u) break;
+                }
+                if (val >= 16u && val <= 16384u) clm_frame_len = val;
+            }
+        } else if (cid[0] == 'd' && cid[1] == 'a' && cid[2] == 't' && cid[3] == 'a') {
+            pcm_ptr   = pay;
+            pcm_bytes = avail;
+        }
+
+        uint32_t step = 8u + csz + (csz & 1u);
+        if (step < 8u || pos + step <= pos) break;
+        pos += step;
+    }
+
+    if (!pcm_ptr || pcm_bytes < 32u || channels < 1u || channels > 2u) return false;
+    const bool fmt_ok = (audio_fmt == 3u && bps == 32u) ||
+                        (audio_fmt == 1u && (bps == 16u || bps == 24u || bps == 32u));
+    if (!fmt_ok) return false;
+
+    const uint32_t stride = (uint32_t)channels * (uint32_t)(bps >> 3);
+    if (stride == 0u) return false;
+    const uint32_t total_samples = pcm_bytes / stride;
+    if (total_samples < 16u) return false;
+
+    /* Determine samples per wavetable frame (prefer Serum `clm `, else standard 2048-sample Serum!) */
+    uint32_t frame_len = 0u;
+    if (clm_frame_len >= 16u && total_samples >= clm_frame_len) {
+        frame_len = clm_frame_len;
+    } else if (total_samples >= 2048u) {
+        frame_len = 2048u;
+    } else if (total_samples >= 1024u) {
+        frame_len = 1024u;
+    } else if (total_samples >= 512u) {
+        frame_len = 512u;
+    } else if (total_samples >= 256u) {
+        frame_len = 256u;
+    } else if (total_samples >= 128u) {
+        frame_len = 128u;
+    } else {
+        frame_len = total_samples;
+    }
+
+    const uint32_t num_src_frames = total_samples / frame_len;
+    if (num_src_frames == 0u) return false;
+
+    /* Static scratch in .far DDR2 (zero stack bloat on C6748!) */
+    static float s_fbuf[WT_NUM_FRAMES][WT_FRAME_LEN];
+    static float s_row_a[WT_FRAME_LEN];
+    static float s_row_b[WT_FRAME_LEN];
+
+    float tbl_pk = 1e-5f;
+    if (num_src_frames == 1u) {
+        resample_wav_frame_128(pcm_ptr, 0u, frame_len, audio_fmt, channels, bps, s_row_a);
+        for (int fi = 0; fi < WT_NUM_FRAMES; fi++) {
+            memcpy(s_fbuf[fi], s_row_a, sizeof(s_row_a));
+        }
+    } else if (num_src_frames >= (uint32_t)WT_NUM_FRAMES) {
+        for (int fi = 0; fi < WT_NUM_FRAMES; fi++) {
+            uint32_t src_f = ((uint32_t)fi * (num_src_frames - 1u) + 31u) / (uint32_t)(WT_NUM_FRAMES - 1);
+            resample_wav_frame_128(pcm_ptr, src_f * frame_len, frame_len, audio_fmt, channels, bps, s_fbuf[fi]);
+        }
+    } else {
+        /* Smooth linear frame interpolation when source has 2..63 frames (e.g. 4-frame Basic Shapes!) */
+        uint32_t cached_a = 0xFFFFFFFFu, cached_b = 0xFFFFFFFFu;
+        for (int fi = 0; fi < WT_NUM_FRAMES; fi++) {
+            float pos_f = ((float)fi * (float)(num_src_frames - 1u)) / (float)(WT_NUM_FRAMES - 1);
+            uint32_t f0 = (uint32_t)pos_f;
+            if (f0 >= num_src_frames - 1u) f0 = num_src_frames - 2u;
+            uint32_t f1 = f0 + 1u;
+            float frac = pos_f - (float)f0;
+            if (cached_a != f0) {
+                resample_wav_frame_128(pcm_ptr, f0 * frame_len, frame_len, audio_fmt, channels, bps, s_row_a);
+                cached_a = f0;
+            }
+            if (cached_b != f1) {
+                resample_wav_frame_128(pcm_ptr, f1 * frame_len, frame_len, audio_fmt, channels, bps, s_row_b);
+                cached_b = f1;
+            }
+            for (int i = 0; i < WT_FRAME_LEN; i++) {
+                s_fbuf[fi][i] = s_row_a[i] + frac * (s_row_b[i] - s_row_a[i]);
+            }
+        }
+    }
+
+    /* Per-frame DC removal + per-table peak normalization */
+    for (int fi = 0; fi < WT_NUM_FRAMES; fi++) {
+        float mean = 0.0f;
+        for (int i = 0; i < WT_FRAME_LEN; i++) mean += s_fbuf[fi][i];
+        mean *= (1.0f / (float)WT_FRAME_LEN);
+        for (int i = 0; i < WT_FRAME_LEN; i++) {
+            float v = s_fbuf[fi][i] - mean;
+            s_fbuf[fi][i] = v;
+            float a = (v < 0.0f) ? -v : v;
+            if (a > tbl_pk) tbl_pk = a;
+        }
+    }
+    if (tbl_pk <= 1e-4f) return false; /* Reject pure-silence / corrupt files */
+
+    const float scale = 31500.0f / tbl_pk;
+    for (int fi = 0; fi < WT_NUM_FRAMES; fi++) {
+        int16_t* dst_row = out_pcm + fi * WT_FRAME_LEN;
+        for (int i = 0; i < WT_FRAME_LEN; i++) {
+            float v = s_fbuf[fi][i] * scale;
+            if (v >  32760.0f) v =  32760.0f;
+            if (v < -32760.0f) v = -32760.0f;
+            dst_row[i] = (int16_t)v;
+        }
+    }
+    return true;
+}
+
+bool WavetableBank::append_user_tables(int num_user, const char names[][16], const int16_t* pcm_nx64x128) {
+    if (num_user <= 0 || !names || !pcm_nx64x128) return false;
+    int avail = WT_MAX_TABLES - count_;
+    if (avail <= 0) return false;
+    if (num_user > avail) num_user = avail;
+
+    user_start_ = count_;
+    for (int t = 0; t < num_user; t++) {
+        int dst = count_ + t;
+        set_clean_name(names_[dst], names[t]);
+        if (!names_[dst][0]) set_clean_name(names_[dst], "USER WT");
+        memcpy(tables_[dst],
+               pcm_nx64x128 + (size_t)t * (size_t)(WT_NUM_FRAMES * WT_FRAME_LEN),
+               (size_t)(WT_NUM_FRAMES * WT_FRAME_LEN) * sizeof(int16_t));
+    }
+    count_ += num_user;
+    user_count_ = num_user;
+    return true;
 }
 
 const char* WavetableBank::table_name(int table_idx) {

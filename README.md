@@ -39,6 +39,14 @@ EP1 OS doesn't bundle Sonicware's proprietary wavetable ROMs—out of the box, t
 
 You can use either file on its own (24 or 16 tables), both together (all 40), or neither (16 built-in fallbacks). Removing `ELZ_1 play Contents.bin` automatically ignores the cache.
 
+### Serum wavetables (optional)
+
+Like the stock ELZ_1 Play firmware, EP1 OS imports custom Xfer Serum (and WaveEdit/Vital) `.wav` wavetables from your SD card—up to 99 total tables (59 user slots alongside all 40 stock tables).
+
+1. In Xfer Serum's Wavetable Editor, pick **Export → Export All as 32-bit (.wav)** (16-bit, 24-bit, and 32-bit PCM or float, mono or stereo, 1–256 frames, with or without Serum's `clm` chunk are all supported).
+2. Create a `WaveTableData` folder at the root of your SD card (`WAVETABLES` and `WT` also work) and copy your `.wav` files into it. One level of subfolders (e.g. `WaveTableData/Analog/`) is scanned automatically.
+3. Power on. New or changed files are indexed once into `ELZWTU.BIN` so later boots stay fast. Hold **FN + A** on **WAVE** (or **WT MORPH**) to jump directly between banks (Sonicware / Waldorf / User Serum).
+
 ### Building from source
 
 Firmware builds require TI C6000 CGT 8.5.0.LTS under `toolchains/ti-cgt-c6000/ti-cgt-c6000_8.5.0.LTS` and a copy of `ELZ_1_play_V3_1_149.zip` in the repo root (used as the update container carrier).
@@ -79,7 +87,7 @@ Each of the five engines keeps its own patch and EQ/FX settings. Turn **TYPE** (
 | **ENGINE · STR** | `1` / `2` | Pluck to Bow | Damping | Body resonance | Brightness / tone |
 | **ENGINE · SMP** | `1` | Sample start | Sample end | Tune | Loop on/off |
 | **ENGINE · DRM** | `1` | Slice start | Slice end | Slice pitch | Slice gain |
-| **ENGINE · WAVE** | `1` | Wavetable (01–40) | Morph position | Stereo unison detune | Sub oscillator (-1 oct) |
+| **ENGINE · WAVE** | `1` | Wavetable 01–99 (**FN+A** bank jump) | Morph position | Stereo unison detune | Sub oscillator (-1 oct) |
 | **SHAPE · LAYER** | `2` (SYNTH) | Wave shape | Octave (**FN+B** semi) | Detune | Pulse / morph |
 | **SHAPE · SMP MODE** | `2` (SMP) | Start | End | FWD / REV | WARP (**FN+D** loop) |
 | **SHAPE · SLICE** | `2` (DRM) | Slice start | Slice end | Slice pitch | Slice gain |

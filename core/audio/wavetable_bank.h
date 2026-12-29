@@ -1,6 +1,6 @@
 #pragma once
 /*
- * Runtime Wavetable Bank (Up to 40 Tables x 64 Morph Frames x 128 Samples)
+ * Runtime Wavetable Bank (Up to 99 Tables x 64 Morph Frames x 128 Samples)
  *
  * Clean-room open-source design (ZERO proprietary wavetable data embedded in binary!):
  *   - Default (no manufacturer files on SD): 16 original mathematically synthesized wavetables.
@@ -8,14 +8,16 @@
  *     cached locally in `ELZWT24.BIN` on the user's SD card after first boot for <0.5s startups.
  *   - With `STOCK.BIN` (manufacturer `ELZ_1 play.bin`) on SD: Appends all 16 Waldorf PPG/Microwave
  *     wavetables (`RESONT 2` .. `ANOTHERWT`) directly from `pmtd -> PWDD` (<0.25s).
- *   - With BOTH on SD: Unlocks all 40 official wavetables (`01 TRI-PHASE` .. `40 ANOTHERWT`)!
+ *   - With `/WaveTableData/` `.wav` files on SD: Appends up to 59 Xfer Serum / WaveEdit wavetables
+ *     (32-bit float or 16/24/32-bit PCM, mono/stereo, `clm ` or 2048-sample frames), cached in `ELZWTU.BIN`!
  */
 
 #include <stdint.h>
 
 namespace elz {
 
-static constexpr int WT_MAX_TABLES      = 40;
+static constexpr int WT_MAX_TABLES      = 99;
+static constexpr int WT_MAX_USER_TABLES = 59;
 static constexpr int WT_FALLBACK_TABLES = 16;
 static constexpr int WT_CONTENTS_TABLES = 24;
 static constexpr int WT_PWDD_TABLES     = 16;
@@ -28,7 +30,7 @@ public:
     /* Populate 16 original mathematically synthesized fallback wavetables */
     static void init_fallback();
 
-    /* Reset OEM staging before loading from SD (call finish_oem_load() after attempting SD loads!) */
+    /* Reset OEM staging before loading from SD (call finish_oem_load() after attempting OEM loads!) */
     static void begin_oem_load();
 
     /* Append 24 Sonicware tables (`TRI-PHASE` .. `RANDOM`) decoded from `ELZ_1 play Contents.bin` or SD cache */
@@ -38,13 +40,24 @@ public:
     /* Parse and append 16 Waldorf tables from a raw `PWDD` (`WTLS`, 132 KB) chunk */
     static bool append_from_pwdd_wtls(const uint8_t* data, uint32_t size);
 
-    /* Finalize OEM load: if 0 OEM tables loaded, restores clean-room fallback automatically */
+    /* Finalize OEM stock bank: if 0 OEM tables loaded, restores clean-room fallback automatically */
     static void finish_oem_load();
+
+    /* Decode a single Xfer Serum / WaveEdit `.wav` wavetable into 64 x 128 normalized int16 PCM */
+    static bool decode_serum_wav(const uint8_t* wav_data, uint32_t wav_size,
+                                 int16_t out_pcm[WT_NUM_FRAMES * WT_FRAME_LEN]);
+
+    /* Append decoded user Serum `.wav` tables AFTER stock/fallback tables (call after finish_oem_load()!) */
+    static bool append_user_tables(int num_user, const char names[][16], const int16_t* pcm_nx64x128);
 
     /* Runtime inspection */
     static int         num_tables()             { return count_; }
     static bool        has_contents_bank()      { return has_contents_; }
     static bool        has_waldorf_bank()       { return has_waldorf_; }
+    static bool        has_user_bank()          { return user_count_ > 0; }
+    static int         waldorf_start()          { return waldorf_start_; }
+    static int         user_start()             { return user_start_; }
+    static int         user_count()             { return user_count_; }
     static bool        is_manufacturer_loaded() { return has_contents_ || has_waldorf_; }
     static const char* table_name(int table_idx);
 
@@ -91,6 +104,9 @@ private:
     static int     count_;
     static bool    has_contents_;
     static bool    has_waldorf_;
+    static int     waldorf_start_;
+    static int     user_start_;
+    static int     user_count_;
 };
 
 } // namespace elz

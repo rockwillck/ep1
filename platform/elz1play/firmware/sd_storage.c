@@ -959,6 +959,265 @@ int elz_sd_stream_contents_wt24(char out_names[24][16], int16_t* out_pcm, elz_wt
     return 0;
 }
 
+/* ==================== USER SERUM `.WAV` WAVETABLE SCANNER (/WaveTableData/) ==================== */
+
+static uint8_t fat_lfn_checksum_u8(const uint8_t name11[11]) {
+    uint8_t sum = 0u;
+    for (int i = 0; i < 11; i++) {
+        sum = (uint8_t)(((sum & 1u) ? 0x80u : 0u) + (sum >> 1) + name11[i]);
+    }
+    return sum;
+}
+
+static uint32_t fnv1a_update_ci(uint32_t h, const char* s) {
+    while (s && *s) {
+        char c = *s++;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
+        h ^= (uint32_t)(uint8_t)c;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static uint32_t fnv1a_update_u32(uint32_t h, uint32_t v) {
+    for (int i = 0; i < 4; i++) {
+        h ^= (v >> (i * 8)) & 0xFFu;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static int str_eq_ci_c(const char* a, const char* b) {
+    while (*a && *b) {
+        char ca = *a++, cb = *b++;
+        if (ca >= 'a' && ca <= 'z') ca = (char)(ca - ('a' - 'A'));
+        if (cb >= 'a' && cb <= 'z') cb = (char)(cb - ('a' - 'A'));
+        if (ca != cb) return 0;
+    }
+    return (*a == '\0' && *b == '\0');
+}
+
+static int ends_with_wav_ci_c(const char* s) {
+    int n = 0;
+    while (s[n]) n++;
+    if (n < 5) return 0;
+    return (s[n - 4] == '.') &&
+           (s[n - 3] == 'w' || s[n - 3] == 'W') &&
+           (s[n - 2] == 'a' || s[n - 2] == 'A') &&
+           (s[n - 1] == 'v' || s[n - 1] == 'V');
+}
+
+static void format_short_83_c(const uint8_t de[11], char out[16]) {
+    int p = 0;
+    for (int i = 0; i < 8 && de[i] != ' '; i++) out[p++] = (char)de[i];
+    int has_ext = 0;
+    for (int i = 8; i < 11; i++) if (de[i] != ' ') has_ext = 1;
+    if (has_ext) {
+        out[p++] = '.';
+        for (int i = 8; i < 11 && de[i] != ' '; i++) out[p++] = (char)de[i];
+    }
+    out[p] = '\0';
+}
+
+typedef struct {
+    char    buf[140];
+    uint8_t checksum;
+    uint8_t expected_seq;
+    uint8_t valid;
+} fat_lfn_state_t;
+
+static void lfn_feed_entry(fat_lfn_state_t* st, const uint8_t de[32]) {
+    static const uint8_t LFN_OFFS[13] = {1u, 3u, 5u, 7u, 9u, 14u, 16u, 18u, 20u, 22u, 24u, 28u, 30u};
+    uint8_t ord = de[0];
+    uint8_t seq = ord & 0x1Fu;
+    if (ord & 0x40u) {
+        memset(st->buf, 0, sizeof(st->buf));
+        st->checksum     = de[13];
+        st->expected_seq = seq;
+        st->valid        = (seq >= 1u && seq <= 10u) ? 1u : 0u;
+    } else if (!st->valid || seq != st->expected_seq || de[13] != st->checksum) {
+        st->valid = 0u;
+    }
+    if (st->valid) {
+        int base = (int)(seq - 1u) * 13;
+        for (int k = 0; k < 13; k++) {
+            uint16_t ch = rd16(de + LFN_OFFS[k]);
+            if (ch == 0x0000u || ch == 0xFFFFu) st->buf[base + k] = '\0';
+            else st->buf[base + k] = (ch >= 0x20u && ch <= 0x7Eu) ? (char)ch : '_';
+        }
+        st->expected_seq = (uint8_t)(seq - 1u);
+    }
+}
+
+static const char* lfn_resolve_name(fat_lfn_state_t* st, const uint8_t de[32], char short_buf[16]) {
+    const char* res;
+    if (st->valid && st->expected_seq == 0u && st->checksum == fat_lfn_checksum_u8(de)) {
+        st->buf[139] = '\0';
+        res = st->buf;
+    } else {
+        format_short_83_c(de, short_buf);
+        res = short_buf;
+    }
+    st->valid = 0u;
+    return res;
+}
+
+static int is_wt_root_folder_name(const char* nm) {
+    return str_eq_ci_c(nm, "WAVETABLEDATA") ||
+           str_eq_ci_c(nm, "WAVETABLES") ||
+           str_eq_ci_c(nm, "WT");
+}
+
+static void scan_wt_dir_wavs(uint32_t dir_clus, uint32_t path_hash_seed,
+                             elz_sd_wt_entry_t* out_entries, int max_entries, int* io_count,
+                             uint32_t* out_sub_clus, uint32_t* out_sub_hash, int max_subs, int* io_sub_cnt) {
+    fat_lfn_state_t lfn;
+    memset(&lfn, 0, sizeof(lfn));
+    char short_buf[16];
+
+    uint32_t clus = dir_clus;
+    for (int hop = 0; hop < 64 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        uint32_t base = clus_to_lba(clus);
+        for (uint32_t s = 0u; s < g_sd.sec_per_clus; s++) {
+            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return;
+            for (uint32_t off = 0u; off < 512u; off += 32u) {
+                const uint8_t* de = g_dir_scan_buf + off;
+                uint8_t first = de[0];
+                if (first == 0x00u) return;
+                if (first == 0xE5u) { lfn.valid = 0u; continue; }
+                uint8_t attr = de[11];
+                if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
+
+                const char* nm = lfn_resolve_name(&lfn, de, short_buf);
+                if (attr & 0x08u) continue; /* Volume label */
+                if (attr & 0x06u) continue; /* Hidden / System */
+                if (nm[0] == '.' || nm[0] == '\0') continue; /* Skip ., .., ._AppleDouble, .DS_Store */
+
+                uint32_t fclus = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
+                if (attr & 0x10u) {
+                    /* Subdirectory: record for pass-2 scan (1 level deep, e.g. WaveTableData/Analog/) */
+                    if (out_sub_clus && io_sub_cnt && *io_sub_cnt < max_subs && fclus >= 2u) {
+                        uint32_t sh = fnv1a_update_ci(path_hash_seed, nm);
+                        sh = fnv1a_update_ci(sh, "/");
+                        out_sub_clus[*io_sub_cnt] = fclus;
+                        out_sub_hash[*io_sub_cnt] = sh;
+                        (*io_sub_cnt)++;
+                    }
+                    continue;
+                }
+
+                uint32_t fsize = rd32(de + 28u);
+                if (fclus < 2u || fsize < 64u || fsize > 7340032u) continue;
+                if (!ends_with_wav_ci_c(nm)) continue;
+                if (*io_count >= max_entries) continue;
+
+                elz_sd_wt_entry_t* e = &out_entries[*io_count];
+                clean_wt_name_c(e->name, (const uint8_t*)nm, 139u);
+                if (!e->name[0]) { e->name[0] = 'W'; e->name[1] = 'T'; e->name[2] = '\0'; }
+                e->file_size  = fsize;
+                e->dir_handle = fclus;
+                e->name_hash  = fnv1a_update_ci(path_hash_seed, nm);
+                (*io_count)++;
+            }
+        }
+        clus = fat_get(clus);
+    }
+}
+
+int elz_sd_list_user_wt_wavs(elz_sd_wt_entry_t* out_entries, int max_entries,
+                             int* out_count, uint32_t* out_sig_hash) {
+    if (out_count)    *out_count    = 0;
+    if (out_sig_hash) *out_sig_hash = 0u;
+    if (!g_sd.ready || !out_entries || max_entries <= 0) return -1;
+
+    /* Pass 1: Locate /WaveTableData/ (exact stock ELZ_1 play folder) + /WAVETABLES/ + /WT/ in root */
+    uint32_t wt_dirs[4];
+    uint32_t wt_seeds[4];
+    int wt_dir_cnt = 0;
+
+    fat_lfn_state_t lfn;
+    memset(&lfn, 0, sizeof(lfn));
+    char short_buf[16];
+
+    uint32_t clus = g_sd.root_clus;
+    for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        uint32_t base = clus_to_lba(clus);
+        int done_root = 0;
+        for (uint32_t s = 0u; s < g_sd.sec_per_clus && !done_root; s++) {
+            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return -2;
+            for (uint32_t off = 0u; off < 512u; off += 32u) {
+                const uint8_t* de = g_dir_scan_buf + off;
+                uint8_t first = de[0];
+                if (first == 0x00u) { done_root = 1; break; }
+                if (first == 0xE5u) { lfn.valid = 0u; continue; }
+                uint8_t attr = de[11];
+                if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
+
+                const char* nm = lfn_resolve_name(&lfn, de, short_buf);
+                if ((attr & 0x10u) == 0u || (attr & 0x0Eu) != 0u) continue;
+                if (is_wt_root_folder_name(nm) && wt_dir_cnt < 4) {
+                    uint32_t dc = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
+                    if (dc >= 2u) {
+                        uint32_t seed = fnv1a_update_ci(2166136261u, nm);
+                        seed = fnv1a_update_ci(seed, "/");
+                        wt_dirs[wt_dir_cnt]  = dc;
+                        wt_seeds[wt_dir_cnt] = seed;
+                        wt_dir_cnt++;
+                    }
+                }
+            }
+        }
+        if (done_root) break;
+        clus = fat_get(clus);
+    }
+
+    if (wt_dir_cnt == 0) return 0;
+
+    /* Pass 2: Scan each matching folder + 1 level of subfolders cleanly (zero buffer overlap!) */
+    int cnt = 0;
+    uint32_t sub_clus[24];
+    uint32_t sub_hash[24];
+    int sub_cnt = 0;
+    for (int d = 0; d < wt_dir_cnt && cnt < max_entries; d++) {
+        scan_wt_dir_wavs(wt_dirs[d], wt_seeds[d], out_entries, max_entries, &cnt,
+                         sub_clus, sub_hash, 24, &sub_cnt);
+    }
+    for (int sb = 0; sb < sub_cnt && cnt < max_entries; sb++) {
+        scan_wt_dir_wavs(sub_clus[sb], sub_hash[sb], out_entries, max_entries, &cnt,
+                         0, 0, 0, 0);
+    }
+
+    /* Deterministic lexicographical insertion sort (keeps patch indices stable across reboots!) */
+    for (int i = 1; i < cnt; i++) {
+        elz_sd_wt_entry_t key = out_entries[i];
+        int j = i - 1;
+        while (j >= 0) {
+            int cmp = strcmp(out_entries[j].name, key.name);
+            if (cmp < 0 || (cmp == 0 && out_entries[j].name_hash <= key.name_hash)) break;
+            out_entries[j + 1] = out_entries[j];
+            j--;
+        }
+        out_entries[j + 1] = key;
+    }
+
+    uint32_t sig = fnv1a_update_u32(2166136261u, (uint32_t)cnt);
+    for (int i = 0; i < cnt; i++) {
+        sig = fnv1a_update_u32(sig, out_entries[i].name_hash);
+        sig = fnv1a_update_u32(sig, out_entries[i].file_size);
+    }
+    if (out_count)    *out_count    = cnt;
+    if (out_sig_hash) *out_sig_hash = sig;
+    return 0;
+}
+
+int elz_sd_read_user_wt_wav(const elz_sd_wt_entry_t* entry, void* dst, uint32_t max_bytes, uint32_t* out_size) {
+    if (!g_sd.ready || !entry || !dst || entry->dir_handle < 2u) return -1;
+    if (entry->file_size < 64u || entry->file_size > max_bytes) return -2;
+    if (sd_read_file_range(entry->dir_handle, entry->file_size, 0u, dst, entry->file_size) != 0) return -3;
+    if (out_size) *out_size = entry->file_size;
+    return 0;
+}
+
 void elz_hw_set_aux_gain(float gain01) {
     /* Map 0.0..1.0 -> 0..108 half-dB steps (0.0 dB Line-In .. +54.0 dB Hardware Mic Preamp!)
      * Enable 2.5V MICBIAS above 50% (mic boost zone) for 3.5 mm electret microphones! */

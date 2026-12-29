@@ -796,6 +796,16 @@
         You can put either file on the SD card by itself (24 or 16 tables), both together (all 40), or neither (16 built-in fallbacks). Removing <code>ELZ_1 play Contents.bin</code> automatically stops using the cache.
       </p>
 
+      <h3 class="sub-title">SERUM WAVETABLES (OPTIONAL)</h3>
+      <p class="sec-lead">
+        Like the stock ELZ_1 play firmware, EP1 OS imports custom Xfer Serum (and WaveEdit/Vital) <code>.wav</code> wavetables straight from your SD card—up to 99 total tables (59 user slots alongside all 40 stock tables, or more if stock files aren't loaded).
+      </p>
+      <ol class="step-list">
+        <li>In Xfer Serum's Wavetable Editor, choose <strong>Export → Export All as 32-bit (.wav)</strong> (16-bit, 24-bit, and 32-bit PCM/float, mono or stereo, 1–256 frames, with or without Serum's <code>clm</code> header all work).</li>
+        <li>Create a <code>WaveTableData</code> folder at the root of your SD card (<code>WAVETABLES</code> and <code>WT</code> also work) and copy your <code>.wav</code> files into it. One level of subfolders (such as <code>WaveTableData/Analog/</code>) is scanned automatically.</li>
+        <li>Power on. New or changed files are indexed once into <code>ELZWTU.BIN</code> so later boots stay fast. Hold <kbd>FN</kbd> and turn <kbd class="k-a">A</kbd> on <code>WAVE</code> (or <code>WT MORPH</code>) to jump straight between banks (Sonicware / Waldorf / User Serum).</li>
+      </ol>
+
       <h3 class="sub-title">BUILDING FROM SOURCE</h3>
       <p class="sec-lead">
         Firmware builds need TI C6000 CGT 8.5.0.LTS under <code>toolchains/ti-cgt-c6000/ti-cgt-c6000_8.5.0.LTS</code> and a copy of <code>ELZ_1_play_V3_1_149.zip</code> in the repo root (used as the update container carrier).
@@ -931,7 +941,7 @@ python platform/desktop/build_sim.py</code></pre>
             <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd></span>
           </div>
           <ul class="knob-list">
-            <li><kbd class="k-a">A</kbd><span>Wavetable (01–40)</span></li>
+            <li><kbd class="k-a">A</kbd><span>Wavetable 01–99 (<kbd>FN</kbd>+<kbd class="k-a">A</kbd> bank jump)</span></li>
             <li><kbd class="k-b">B</kbd><span>Morph position</span></li>
             <li><kbd class="k-c">C</kbd><span>Stereo unison detune</span></li>
             <li><kbd class="k-d">D</kbd><span>Sub oscillator (-1 oct)</span></li>

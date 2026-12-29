@@ -45,6 +45,7 @@ static void make_slot_name11(char out11[11], const char prefix6[6], int slot_0_b
 static constexpr uint32_t STATE_MAGIC      = 0x31545345u; /* "EST1" */
 static constexpr uint32_t PROJECT_MAGIC    = 0x31525045u; /* "EPR1" */
 static constexpr uint32_t WT_CACHE24_MAGIC = 0x34325457u; /* "WT24" */
+static constexpr uint32_t WT_CACHEU_MAGIC  = 0x31555457u; /* "WTU1" */
 static constexpr int LEGACY_ENGINE_COUNT = 4;
 
 struct WtCache24Blob {
@@ -56,6 +57,17 @@ struct WtCache24Blob {
     int16_t  pcm[WT_CONTENTS_TABLES * WT_NUM_FRAMES * WT_FRAME_LEN];
 };
 static_assert(sizeof(WtCache24Blob) <= SD_XFER_CAP, "WtCache24Blob exceeds SD_XFER_CAP!");
+
+struct WtCacheUserBlob {
+    uint32_t magic;
+    uint32_t crc32;
+    uint32_t dir_sig_hash;
+    uint32_t count;
+    char     names[WT_MAX_USER_TABLES][16];
+    int16_t  pcm[WT_MAX_USER_TABLES * WT_NUM_FRAMES * WT_FRAME_LEN];
+};
+static constexpr uint32_t WT_USER_WAV_SCRATCH_OFF = 1048576u; /* 1 MiB reserved for WtCacheUserBlob, 7 MiB for WAV! */
+static_assert(sizeof(WtCacheUserBlob) <= WT_USER_WAV_SCRATCH_OFF, "WtCacheUserBlob exceeds 1 MiB scratch split!");
 
 struct SystemStateFileV1 {
     uint32_t        magic;
@@ -776,6 +788,73 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
         }
 
         WavetableBank::finish_oem_load();
+
+        /* 3) User Xfer Serum / WaveEdit `.wav` wavetables from `/WaveTableData/` (+ `/WAVETABLES/`, `/WT/`),
+         *    cached locally in `ELZWTU.BIN` keyed by directory signature hash so boots stay instant! */
+        {
+            static elz_sd_wt_entry_t s_user_wt_list[WT_MAX_USER_TABLES];
+            int user_n = 0;
+            uint32_t user_sig = 0u;
+            int max_u = WT_MAX_TABLES - WavetableBank::num_tables();
+            if (max_u > WT_MAX_USER_TABLES) max_u = WT_MAX_USER_TABLES;
+
+            if (max_u > 0 &&
+                elz_sd_list_user_wt_wavs(s_user_wt_list, max_u, &user_n, &user_sig) == 0 &&
+                user_n > 0) {
+                WtCacheUserBlob* ublob = reinterpret_cast<WtCacheUserBlob*>(g_sd_xfer_buf);
+                const uint32_t hdr_bytes = (uint32_t)((const uint8_t*)ublob->pcm - (const uint8_t*)ublob);
+                const uint32_t tbl_bytes = (uint32_t)(WT_NUM_FRAMES * WT_FRAME_LEN) * (uint32_t)sizeof(int16_t);
+                int decoded = 0;
+                uint32_t urd = 0u;
+
+                if (elz_sd_read_file("ELZWTU  BIN", g_sd_xfer_buf, sizeof(WtCacheUserBlob), &urd) == 0 &&
+                    urd > hdr_bytes &&
+                    ublob->magic == WT_CACHEU_MAGIC &&
+                    ublob->dir_sig_hash == user_sig &&
+                    ublob->count >= 1u &&
+                    ublob->count <= (uint32_t)max_u) {
+                    uint32_t exp_bytes = hdr_bytes + ublob->count * tbl_bytes;
+                    if (urd == exp_bytes) {
+                        uint32_t saved_crc = ublob->crc32;
+                        ublob->crc32 = 0u;
+                        if (simple_crc32(ublob, exp_bytes) == saved_crc) {
+                            decoded = (int)ublob->count;
+                        }
+                    }
+                }
+
+                if (decoded == 0) {
+                    memset(ublob, 0, sizeof(WtCacheUserBlob));
+                    uint8_t* wav_buf = g_sd_xfer_buf + WT_USER_WAV_SCRATCH_OFF;
+                    const uint32_t wav_cap = SD_XFER_CAP - WT_USER_WAV_SCRATCH_OFF;
+                    if (progress_cb) progress_cb(0, user_n);
+                    for (int i = 0; i < user_n && decoded < max_u; i++) {
+                        uint32_t wsz = 0u;
+                        if (elz_sd_read_user_wt_wav(&s_user_wt_list[i], wav_buf, wav_cap, &wsz) == 0 &&
+                            WavetableBank::decode_serum_wav(wav_buf, wsz,
+                                                            ublob->pcm + (size_t)decoded * (size_t)(WT_NUM_FRAMES * WT_FRAME_LEN))) {
+                            copy_str(ublob->names[decoded], 16, s_user_wt_list[i].name);
+                            decoded++;
+                        }
+                        if (progress_cb) progress_cb(i + 1, user_n);
+                    }
+                    if (decoded > 0) {
+                        uint32_t used_bytes = hdr_bytes + (uint32_t)decoded * tbl_bytes;
+                        ublob->magic        = WT_CACHEU_MAGIC;
+                        ublob->crc32        = 0u;
+                        ublob->dir_sig_hash = user_sig;
+                        ublob->count        = (uint32_t)decoded;
+                        ublob->crc32        = simple_crc32(ublob, used_bytes);
+                        (void)elz_sd_write_file("ELZWTU  BIN", ublob, used_bytes);
+                    }
+                }
+
+                if (decoded > 0) {
+                    (void)WavetableBank::append_user_tables(decoded, ublob->names, ublob->pcm);
+                }
+            }
+        }
+
         align_wt_indices_for_loaded_bank(engine_patches, patch, active_engine, patches);
     }
 
@@ -1676,6 +1755,33 @@ void GrooveboxApp::midi_rx_message(uint8_t status, uint8_t d1, uint8_t d2) {
     }
 }
 
+static int step_wt_table_index(int cur, int dir, bool fn_jump) {
+    const int nt = WavetableBank::num_tables();
+    if (nt <= 1) return 0;
+    const int d = (dir > 0) ? 1 : -1;
+    if (!fn_jump) {
+        return (cur + d + nt) % nt;
+    }
+    /* FN + Knob: jump cleanly between bank starts (Sonicware / Waldorf / User Serum), or +/-8 inside User bank */
+    int stops[3];
+    int ns = 0;
+    stops[ns++] = 0;
+    const int ws = WavetableBank::waldorf_start();
+    const int us = WavetableBank::user_start();
+    if (ws > 0 && ws < nt) stops[ns++] = ws;
+    if (us > 0 && us < nt && us != ws) stops[ns++] = us;
+
+    if (d > 0) {
+        if (us > 0 && cur >= us && cur + 8 < nt) return cur + 8;
+        for (int i = 0; i < ns; i++) if (stops[i] > cur) return stops[i];
+        return 0;
+    } else {
+        if (us > 0 && cur > us) return (cur - 8 > us) ? (cur - 8) : us;
+        for (int i = ns - 1; i >= 0; i--) if (stops[i] < cur) return stops[i];
+        return stops[ns - 1];
+    }
+}
+
 void GrooveboxApp::handle_plus_minus(int dir, uint32_t /*now_ms*/) {
     if (active_popup == POPUP_NAME_EDITOR) {
         int nc = (int)name_cursor + dir;
@@ -1711,9 +1817,7 @@ void GrooveboxApp::handle_plus_minus(int dir, uint32_t /*now_ms*/) {
                 int s = dsp::clampi((int)patch.sampler_p.selected_slice + dir, 0, NUM_KEYS - 1);
                 patch.sampler_p.selected_slice = (uint8_t)s;
             } else if (patch.engine == ENGINE_WAVETABLE) {
-                int nt = WavetableBank::num_tables();
-                int tb = ((int)patch.wt_p.table_b + dir + nt) % nt;
-                patch.wt_p.table_b = (uint8_t)tb;
+                patch.wt_p.table_b = (uint8_t)step_wt_table_index((int)patch.wt_p.table_b, dir, fn_held);
                 patch_dirty = true;
             }
             break;
@@ -1835,9 +1939,7 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
                 patch_dirty = true;
             } else if (patch.engine == ENGINE_WAVETABLE) {
                 if (enc == 0) {
-                    int nt = WavetableBank::num_tables();
-                    int ta = ((int)patch.wt_p.table_a + (delta > 0 ? 1 : -1) + nt) % nt;
-                    patch.wt_p.table_a = (uint8_t)ta;
+                    patch.wt_p.table_a = (uint8_t)step_wt_table_index((int)patch.wt_p.table_a, delta, fn_held);
                 }
                 if (enc == 1) patch.wt_p.pos_a     = dsp::clampf(patch.wt_p.pos_a     + step, 0.0f, 1.0f);
                 if (enc == 2) patch.wt_p.detune    = dsp::clampf(patch.wt_p.detune    + step, 0.0f, 1.0f);
@@ -1889,9 +1991,7 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
                 }
             } else if (patch.engine == ENGINE_WAVETABLE) {
                 if (enc == 4 || enc == 0) {
-                    int nt = WavetableBank::num_tables();
-                    int tb = ((int)patch.wt_p.table_b + (delta > 0 ? 1 : -1) + nt) % nt;
-                    patch.wt_p.table_b = (uint8_t)tb;
+                    patch.wt_p.table_b = (uint8_t)step_wt_table_index((int)patch.wt_p.table_b, delta, fn_held);
                 } else if (enc == 1) {
                     patch.wt_p.pos_b = dsp::clampf(patch.wt_p.pos_b + step, 0.0f, 1.0f);
                 } else if (enc == 2) {
