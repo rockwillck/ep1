@@ -72,7 +72,7 @@ public:
               int16_t* sample_pool, uint32_t sample_pool_cap);
 
     /* SD Card Persistence (call mount_and_load_sd() on boot & save_session_for_shutdown() on shutdown!) */
-    bool mount_and_load_sd();
+    bool mount_and_load_sd(elz_wt_progress_cb_t progress_cb = nullptr);
     bool save_system_state();
     bool save_session_for_shutdown();
     bool save_project(int slot);
@@ -171,9 +171,10 @@ public:
     EndlessSequencer seq;
 
     /* Project, Patch & Sample Libraries */
-    static constexpr int MAX_SONGS   = 8;
-    static constexpr int MAX_PATCHES = 14;
-    static constexpr int MAX_SAMPLES = 8;
+    static constexpr int MAX_SONGS          = 8;
+    static constexpr int LEGACY_MAX_PATCHES = 14;
+    static constexpr int MAX_PATCHES        = 18;
+    static constexpr int MAX_SAMPLES        = 8;
     SongSlotMeta   songs[MAX_SONGS];
     PatchSlotMeta  patches[MAX_PATCHES];
     SampleSlotMeta samples[MAX_SAMPLES];

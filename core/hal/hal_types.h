@@ -87,6 +87,7 @@ enum EngineType : uint8_t {
     ENGINE_STRING,       /* Plucked & Bowed Physical String */
     ENGINE_SAMPLER,      /* Chromatic Melodic Sampler */
     ENGINE_DRUM_SLICER,  /* 37-Key Drum Kit / Slicer */
+    ENGINE_WAVETABLE,    /* Authentic Stock ELZ_1 play 24-Table Morphing Wavetable */
     ENGINE_COUNT
 };
 

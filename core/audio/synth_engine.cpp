@@ -1,4 +1,5 @@
 #include "synth_engine.h"
+#include "wavetable_bank.h"
 #include <string.h>
 
 namespace elz {
@@ -79,6 +80,35 @@ void InstrumentPatch::init_default() {
     }
 
     master_gain = 0.78f;
+}
+
+void InstrumentPatch::init_wavetable_defaults() {
+    init_default();
+    engine          = ENGINE_WAVETABLE;
+    memset(&wt_p, 0, sizeof(wt_p));
+    wt_p.table_a    = 6u;    /* FORMANT2 (Waldorf) / VOWEL FORM (fallback) */
+    wt_p.table_b    = 11u;   /* V 3 AA 55 (Waldorf) / CHOIR AA (fallback) */
+    wt_p.octave     = 0;
+    wt_p.pos_a      = 0.28f;
+    wt_p.pos_b      = 0.35f;
+    wt_p.blend      = 0.0f;
+    wt_p.detune     = 0.32f;
+    wt_p.sub_level  = 0.20f;
+    wt_p.warp       = 0.0f;
+    filter.cutoff   = 0.78f;
+    filter.res      = 0.16f;
+    filter.drive    = 0.12f;
+    filter.keytrack = 0.40f;
+    amp_env.attack  = 0.015f;
+    amp_env.decay   = 0.35f;
+    amp_env.sustain = 0.75f;
+    amp_env.release = 0.40f;
+    mod_env_target  = MOD_SHAPE;
+    mod_env_depth   = 0.32f;
+    lfo.target      = MOD_SHAPE;
+    lfo.rate        = 0.85f;
+    lfo.depth       = 0.12f;
+    master_gain     = 0.82f;
 }
 
 void SampleBuffer::attach(int16_t* buf, uint32_t cap) {
@@ -712,8 +742,9 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         Voice& vc = voices_[v];
         if (!vc.active) continue;
 
-        /* Latch sampler bounds on fresh trigger */
-        const bool fresh_smp_trigger = (vc.smp_pos < 0.0);
+        /* Latch sampler bounds on fresh trigger (ONLY for Sampler / Drum Slicer!) */
+        const bool is_smp_eng = (patch.engine == ENGINE_SAMPLER || patch.engine == ENGINE_DRUM_SLICER);
+        const bool fresh_smp_trigger = is_smp_eng && (vc.smp_pos < 0.0);
         auto drum_slice_for_note = [](uint8_t midi_n) -> int {
             int k = (int)midi_n - 48;
             if (k < 0) {
@@ -768,6 +799,8 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         float drift_semi = dsp::fast_sin01(vc.drift_phase) * patch.drift * 0.16f;
         if (patch.engine == ENGINE_SYNTH && patch.drift > 0.05f) {
             pan += ((v & 1) ? 1.0f : -1.0f) * patch.drift * 0.34f;
+        } else if (patch.engine == ENGINE_WAVETABLE && patch.wt_p.detune > 0.04f) {
+            pan += ((v & 1) ? 1.0f : -1.0f) * dsp::clampf(patch.wt_p.detune, 0.0f, 1.0f) * 0.42f;
         }
 
         vc.filt.set_params_norm(cut_norm, dsp::clampf(res_norm, 0.0f, 0.96f));
@@ -797,6 +830,42 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
             }
         }
 
+        /* Precompute authentic Stock Wavetable oscillator params (zero div in inner loop!) */
+        int   wt_tbl_a = 0, wt_tbl_b = 0;
+        float wt_pos_a = 0.0f, wt_pos_b = 0.0f;
+        float wt_blend = 0.0f, wt_sub = 0.0f;
+        float wt_inc_a = 0.0f, wt_inc_b = 0.0f, wt_inc_sub = 0.0f;
+        float wt_warp_k = 0.5f, wt_inv_k = 1.0f, wt_inv_1mk = 1.0f;
+        bool  wt_use_b = false, wt_use_warp = false;
+        if (patch.engine == ENGINE_WAVETABLE) {
+            const int wt_n = WavetableBank::num_tables();
+            wt_tbl_a = ((int)patch.wt_p.table_a < wt_n) ? (int)patch.wt_p.table_a : 0;
+            wt_tbl_b = ((int)patch.wt_p.table_b < wt_n) ? (int)patch.wt_p.table_b : 0;
+            wt_pos_a = dsp::clampf(patch.wt_p.pos_a + shape_mod, 0.0f, 1.0f);
+            wt_pos_b = dsp::clampf(patch.wt_p.pos_b + shape_mod, 0.0f, 1.0f);
+            wt_blend = dsp::clampf(patch.wt_p.blend + layer_b_mod, 0.0f, 1.0f);
+            wt_sub   = dsp::clampf(patch.wt_p.sub_level, 0.0f, 1.0f);
+            const float det = dsp::clampf(patch.wt_p.detune, 0.0f, 1.0f);
+            const int oct_s = dsp::clampi((int)patch.wt_p.octave, -2, 2);
+            const float base_semi = (float)vc.note + (float)(oct_s * 12) + pitch_semi_mod + drift_semi * 0.35f;
+            const float det_semi  = det * 0.18f; /* up to +/- 18 cents lush unison spread */
+            wt_inc_a   = dsp::midi_to_hz(base_semi - det_semi) * dsp::INV_SR;
+            wt_inc_b   = dsp::midi_to_hz(base_semi + det_semi) * dsp::INV_SR;
+            wt_inc_sub = dsp::midi_to_hz(base_semi - 12.0f)    * dsp::INV_SR;
+            if (wt_inc_a < 0.0001f) wt_inc_a = 0.0001f;
+            if (wt_inc_b < 0.0001f) wt_inc_b = 0.0001f;
+            if (wt_inc_sub < 0.00005f) wt_inc_sub = 0.00005f;
+            wt_use_b = (wt_blend > 0.005f || det > 0.005f);
+            const float w = dsp::clampf(patch.wt_p.warp, 0.0f, 1.0f);
+            if (w > 0.005f) {
+                wt_use_warp = true;
+                wt_warp_k   = 0.5f - w * 0.42f;
+                wt_inv_k    = 0.5f / wt_warp_k;
+                wt_inv_1mk  = 0.5f / (1.0f - wt_warp_k);
+            }
+            if (vc.amp_env.val >= env_peak) last_wt_pos_ = wt_pos_a;
+        }
+
         /* String period & reciprocal */
         int ks_period = 100;
         float ks_inv_period = 0.01f;
@@ -812,25 +881,29 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         double smp_inc = 1.0;
         float smp_gain = 1.0f;
         bool  use_warp = false;
-        if (patch.engine == ENGINE_SAMPLER) {
-            float semi = (float)vc.note + patch.sampler_p.tune_semi + pitch_semi_mod;
-            smp_inc = (double)(dsp::midi_to_hz(semi) * (1.0f / 261.625565f));
-            /* Constant-speed dual-grain OLA pitch shifter when WARP is ON and pitch != 1.0! */
-            double diff = smp_inc - 1.0;
-            if (diff < 0.0) diff = -diff;
-            use_warp = patch.sampler_p.warp && (diff > 0.003);
-        } else if (patch.engine == ENGINE_DRUM_SLICER) {
-            int sl_k = drum_slice_for_note(vc.note);
-            smp_inc = (double)(dsp::midi_to_hz(60.0f + patch.sampler_p.slice_pitch[sl_k] + pitch_semi_mod) * (1.0f / 261.625565f));
-            smp_gain = patch.sampler_p.slice_gain[sl_k];
+        double warp_dir   = 1.0;
+        double pitch_step = 1.0;
+        if (is_smp_eng) {
+            if (patch.engine == ENGINE_SAMPLER) {
+                float semi = (float)vc.note + patch.sampler_p.tune_semi + pitch_semi_mod;
+                smp_inc = (double)(dsp::midi_to_hz(semi) * (1.0f / 261.625565f));
+                /* Constant-speed dual-grain OLA pitch shifter when WARP is ON and pitch != 1.0! */
+                double diff = smp_inc - 1.0;
+                if (diff < 0.0) diff = -diff;
+                use_warp = patch.sampler_p.warp && (diff > 0.003);
+            } else {
+                int sl_k = drum_slice_for_note(vc.note);
+                smp_inc = (double)(dsp::midi_to_hz(60.0f + patch.sampler_p.slice_pitch[sl_k] + pitch_semi_mod) * (1.0f / 261.625565f));
+                smp_gain = patch.sampler_p.slice_gain[sl_k];
+            }
+            warp_dir   = patch.sampler_p.reverse ? -1.0 : 1.0;
+            pitch_step = patch.sampler_p.reverse ? -smp_inc : smp_inc;
+            if (patch.sampler_p.reverse) smp_inc = -smp_inc;
         }
-        const double warp_dir   = patch.sampler_p.reverse ? -1.0 : 1.0;
-        const double pitch_step = patch.sampler_p.reverse ? -smp_inc : smp_inc;
-        if (patch.sampler_p.reverse) smp_inc = -smp_inc;
 
         static constexpr double WARP_GRAIN_LEN = 1920.0; /* 40 ms @ 48 kHz: warm bass + smooth chords */
         static constexpr double WARP_INV_GRAIN = 1.0 / WARP_GRAIN_LEN;
-        const double smp_span = (vc.smp_end > vc.smp_start + 2u) ? (double)(vc.smp_end - vc.smp_start - 1u) : 1.0;
+        const double smp_span = (is_smp_eng && vc.smp_end > vc.smp_start + 2u) ? (double)(vc.smp_end - vc.smp_start - 1u) : 1.0;
         const double inv_smp_span = 1.0 / smp_span;
         if (fresh_smp_trigger) {
             /* Start Grain A at peak (gph=0.5, wa=1.0) and Grain B at 0.0 so t=0..20ms plays
@@ -865,6 +938,40 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
                     sig += w * layer_lvl[l];
                 }
                 sig *= 0.48f;
+            } else if (patch.engine == ENGINE_WAVETABLE) {
+                vc.phase[0] += wt_inc_a;
+                if (vc.phase[0] >= 1.0f) vc.phase[0] -= 1.0f;
+                float ph_a = vc.phase[0];
+                if (wt_use_warp) {
+                    ph_a = (ph_a < wt_warp_k) ? (ph_a * wt_inv_k) : (0.5f + (ph_a - wt_warp_k) * wt_inv_1mk);
+                }
+                float sa = WavetableBank::sample_bilinear(wt_tbl_a, wt_pos_a, ph_a);
+
+                if (wt_use_b) {
+                    vc.phase[1] += wt_inc_b;
+                    if (vc.phase[1] >= 1.0f) vc.phase[1] -= 1.0f;
+                    float ph_b = vc.phase[1];
+                    if (wt_use_warp) {
+                        ph_b = (ph_b < wt_warp_k) ? (ph_b * wt_inv_k) : (0.5f + (ph_b - wt_warp_k) * wt_inv_1mk);
+                    }
+                    if (wt_blend > 0.005f) {
+                        float sb = WavetableBank::sample_bilinear(wt_tbl_b, wt_pos_b, ph_b);
+                        sig = sa * (1.0f - wt_blend) + sb * wt_blend;
+                    } else {
+                        /* Single-table stereo unison twin */
+                        float sb = WavetableBank::sample_bilinear(wt_tbl_a, wt_pos_a, ph_b);
+                        sig = (sa + sb) * 0.62f;
+                    }
+                } else {
+                    sig = sa;
+                }
+
+                if (wt_sub > 0.005f) {
+                    vc.phase[2] += wt_inc_sub;
+                    if (vc.phase[2] >= 1.0f) vc.phase[2] -= 1.0f;
+                    sig += dsp::fast_sin01(vc.phase[2]) * wt_sub * 0.52f;
+                }
+                sig *= 0.85f;
             } else if (patch.engine == ENGINE_STRING) {
                 int rd = (vc.ks_idx - ks_period) & (Voice::KS_LEN - 1);
                 float delayed = vc.ks_buf[rd];
@@ -961,6 +1068,11 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
     }
 
     last_env_ = env_peak;
+    if (patch.engine == ENGINE_WAVETABLE && env_peak <= 0.001f) {
+        /* When idle, still show live LFO modulation of wavetable position on View 1! */
+        float idle_mod = (patch.lfo.target == MOD_SHAPE) ? (lfo_mod * 0.40f) : 0.0f;
+        last_wt_pos_ = dsp::clampf(patch.wt_p.pos_a + idle_mod, 0.0f, 1.0f);
+    }
 
     /* Capture soft-clipped downsampled oscilloscope waveform for View 1 */
     for (uint32_t i = 0; i < nframes; i += 4u) {

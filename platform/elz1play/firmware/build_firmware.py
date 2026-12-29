@@ -42,6 +42,7 @@ DSP_CPP_SRCS = [
 # Main-loop & UI modules: -O2 --disable_software_pipeline (-mu) -> ZERO DINT & ZERO SPLOOP,
 # so INT5 (audio) and INT6 (6 kHz LEDs) preempt main() anywhere with 0 us blackout & 0 SPBUFFER clash!
 UI_CPP_SRCS = [
+    ROOT / "core" / "audio" / "wavetable_bank.cpp",
     ROOT / "core" / "app" / "groovebox_app.cpp",
     ROOT / "ui" / "gfx.cpp",
     ROOT / "ui" / "ui_views.cpp",

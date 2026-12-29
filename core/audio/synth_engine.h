@@ -84,18 +84,31 @@ struct StringParams {
 };
 
 struct SamplerParams {
-    float start01   = 0.0f;    /* 0..1 */
-    float end01     = 1.0f;    /* 0..1 */
-    float tune_semi = 0.0f;    /* -24..+24 */
-    bool  loop      = false;
-    bool  reverse   = false;
-    bool  warp      = false;   /* false = classic TAPE repitch (default), true = constant-speed WARP */
-    bool  recording = false;
-    uint8_t selected_slice = 0; /* 0..36 for Drum Slicer */
+    float start01;    /* 0..1 */
+    float end01;      /* 0..1 */
+    float tune_semi;  /* -24..+24 */
+    bool  loop;
+    bool  reverse;
+    bool  warp;       /* false = classic TAPE repitch (default), true = constant-speed WARP */
+    bool  recording;
+    uint8_t selected_slice; /* 0..36 for Drum Slicer */
     float slice_start[NUM_KEYS];
     float slice_end[NUM_KEYS];
     float slice_pitch[NUM_KEYS];
     float slice_gain[NUM_KEYS];
+};
+
+struct WavetableParams {
+    uint8_t table_a;   /* 0..23: Primary stock ELZ_1 play wavetable */
+    uint8_t table_b;   /* 0..23: Secondary stock ELZ_1 play wavetable */
+    int8_t  octave;    /* -2..+2: Main wavetable octave shift */
+    uint8_t pad0;
+    float   pos_a;     /* 0..1: Primary 64-frame morph position */
+    float   pos_b;     /* 0..1: Secondary 64-frame morph position */
+    float   blend;     /* 0..1: Crossfade blend Table A -> Table B */
+    float   detune;    /* 0..1: Stereo unison detune & spread */
+    float   sub_level; /* 0..1: -1 octave warm sub oscillator */
+    float   warp;      /* 0..1: Phase bend / harmonic symmetry warp */
 };
 
 struct InstrumentPatch {
@@ -109,10 +122,14 @@ struct InstrumentPatch {
     LfoParams       lfo;
     FilterParams    filter;
     StringParams    string_p;
-    SamplerParams   sampler_p;
+    union {
+        SamplerParams   sampler_p;
+        WavetableParams wt_p;
+    };
     float           master_gain = 0.78f;
 
     void init_default();
+    void init_wavetable_defaults();
 };
 
 /* Shared Sample Buffer (Melodic Sampler & Drum Slicer, mono 48 kHz int16 up to 16 sec = 768k samples) */
@@ -158,6 +175,7 @@ public:
     float lfo_value() const { return lfo_val_; }
     float lfo_phase() const { return lfo_phase_; }
     float last_env_value() const { return last_env_; }
+    float wt_live_pos() const { return last_wt_pos_; }
     void copy_scope(float out_pts[96]) const;
     void copy_string_energy(float out_str[4]) const;
     void get_latest_env_state(bool is_mod, uint8_t& out_stage, float& out_val) const;
@@ -234,6 +252,7 @@ private:
     float        lfo_phase_ = 0.0f;
     float        lfo_val_ = 0.0f;
     float        last_env_ = 0.0f;
+    float        last_wt_pos_ = 0.0f;
     float        scope_ring_[96];
     int          scope_wr_ = 0;
 };

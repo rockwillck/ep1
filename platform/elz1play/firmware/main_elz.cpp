@@ -100,8 +100,10 @@ static void lcd_flush_fast() {
 alignas(8) static uint8_t g_app_storage[sizeof(GrooveboxApp)];
 static GrooveboxApp* volatile g_app = nullptr;
 
-/* 3-Phase Software-PWM RGB LED Matrix Row Buffers (1,440 Hz / 6 rows / 3 phases = 80 Hz true 64-color RGB!) */
-static volatile uint16_t g_led_masks[3][6];
+/* Phase-Locked 2-Phase Software-PWM RGB LED Matrix (1,500 Hz = 250 Hz/row = 125 Hz RGB PWM, ZERO beat jitter!) */
+static volatile uint16_t g_led_masks[2][6];
+static volatile uint32_t g_led_row = 0u;
+static volatile uint32_t g_led_ph  = 0u;
 static volatile uint32_t g_isr_tick_ms_acc = 0;
 static volatile uint32_t g_now_ms = 0;
 static volatile uint32_t g_dsp_cycles_max = 0;
@@ -208,7 +210,7 @@ static void led_matrix_hw_init() {
     GPIO_SET(2)  = 0x00003F00u; /* all rows OFF (active-low) */
     GPIO_OUT_GP5 = 0x0000u;
     GPIO_DIR(2) &= ~0x7FFF3F00u;
-    for (int p = 0; p < 3; p++) {
+    for (int p = 0; p < 2; p++) {
         for (int r = 0; r < 6; r++) g_led_masks[p][r] = 0u;
     }
 }
@@ -219,18 +221,18 @@ static inline void led_matrix_hw_off() {
 }
 
 static void push_leds_to_matrix(const LedState& leds, bool mute_active) {
-    uint16_t m[3][6];
-    for (int p = 0; p < 3; p++) {
+    uint16_t m[2][6];
+    for (int p = 0; p < 2; p++) {
         for (int r = 0; r < 6; r++) m[p][r] = 0u;
     }
 
-    static const uint8_t PWM_THR[3] = {3u, 8u, 13u};
+    static const uint8_t PWM_THR[2] = {3u, 10u};
     auto set_idx = [&](uint8_t idx, LedRgb c) {
         if (idx >= 30u) return;
         int row = idx / 5;
         int col = (idx % 5) * 3;
-        /* Hardware-verified color order: CH0=BLUE, CH1=RED, CH2=GREEN (3-phase PWM: 0, 1/3, 2/3, 3/3) */
-        for (int p = 0; p < 3; p++) {
+        /* Hardware-verified color order: CH0=BLUE, CH1=RED, CH2=GREEN (2-phase PWM: 0%, 50%, 100%) */
+        for (int p = 0; p < 2; p++) {
             uint8_t thr = PWM_THR[p];
             if (c.b >= thr) m[p][row] |= (uint16_t)(1u << (col + 0));
             if (c.r >= thr) m[p][row] |= (uint16_t)(1u << (col + 1));
@@ -243,43 +245,47 @@ static void push_leds_to_matrix(const LedState& leds, bool mute_active) {
     }
     if (mute_active) set_idx(hw::RAW_MUTE_LED, LedRgb{15, 5, 0});
 
-    for (int p = 0; p < 3; p++) {
+    for (int p = 0; p < 2; p++) {
         for (int r = 0; r < 6; r++) g_led_masks[p][r] = m[p][r];
     }
 }
 
-/* Dedicated 1,440 Hz Hardware Timer ISR (INT6, Event 4) -> 240 Hz/row, 80 Hz 3-phase RGB PWM, ZERO flicker! */
-extern "C" interrupt void led_timer_isr(void) {
-    TMR0_INTCTL  = 0x00000003u; /* clear PRDINTSTAT12 (bit 1), keep PRDINTEN12 (bit 0) */
-    INTC_EVTCLR0 = (1u << 4);
-    g_led_isr_count++;
-
-    static uint32_t s_led_row = 0u;
-    static uint32_t s_led_ph  = 0u;
-    int row = (int)s_led_row;
-    int ph  = (int)s_led_ph;
-    s_led_row++;
-    if (s_led_row >= 6u) {
-        s_led_row = 0u;
-        s_led_ph++;
-        if (s_led_ph >= 3u) s_led_ph = 0u;
+/* Single atomic LED row/phase step (~0.25 us). Called phase-locked 2:1 to INT5 (t=0 us & t=666.7 us)! */
+static inline void led_matrix_step_row() {
+    uint32_t row = g_led_row;
+    uint32_t ph  = g_led_ph;
+    uint32_t nr  = row + 1u;
+    if (nr >= 6u) {
+        nr = 0u;
+        g_led_ph = ph ^ 1u;
     }
+    g_led_row = nr;
+    g_led_isr_count++;
 
     uint16_t cmask = g_led_masks[ph][row] & 0x7FFFu;
     GPIO_SET(2)  = 0x00003F00u; /* disable all 6 rows (active-low) */
     GPIO_OUT_GP5 = cmask;
-    if (cmask) GPIO_CLR(2) = (1u << (8u + (uint32_t)row));
+    if (cmask) GPIO_CLR(2) = (1u << (8u + row));
+}
+
+/* Phase-Locked Mid-Block Hardware Timer ISR (INT6, Event 4 @ t = 666.7 us after INT5, ZERO audio collision!) */
+extern "C" interrupt void led_timer_isr(void) {
+    TMR0_INTCTL  = 0x00000003u; /* clear PRDINTSTAT12 (bit 1), keep PRDINTEN12 (bit 0) */
+    INTC_EVTCLR0 = (1u << 4);
+    led_matrix_step_row();
 }
 
 static void led_timer_start_6khz() {
-    /* Full clean reset of TIMER64P0 (24 MHz AUXCLK) -> 1,440 Hz (PRD12 = 16667) -> 240 Hz/row -> 80 Hz 3-phase PWM!
-     * 694 us tick period cleanly exceeds worst-case 8-voice audio ISR (~450 us), keeping LEDs 100% flicker-free! */
+    /* Configure TIMER64P0 (24 MHz AUXCLK) for one-shot mid-block LED scanning phase-locked 2:1 to INT5 (750 Hz)!
+     * Tick A fires at t=0 us (start of elz_audio_callback, BEFORE DSP);
+     * Tick B fires via TMR0 one-shot at t=666.7 us (well AFTER worst-case 450 us DSP) ->
+     * Exact 1,500.000 Hz scan = 250 Hz/row = 125 Hz 2-phase RGB PWM with ZERO beat jitter & ZERO flicker! */
     TMR0_TCR    = 0u;
     TMR0_TGCR   = 0u;          /* hold in reset first to clear any bmtd state */
     TMR0_TIM12  = 0u;
     TMR0_TIM34  = 0u;
-    TMR0_PRD12  = 16667u;      /* 24,000,000 / 16,667 = 1,440 Hz -> 80 Hz 3-phase RGB PWM, rock-solid! */
-    TMR0_REL12  = 16667u;
+    TMR0_PRD12  = 16000u;      /* 16,000 / 24 MHz = exact 666.67 us = half of 1,333.33 us audio block! */
+    TMR0_REL12  = 16000u;
     TMR0_TGCR   = 0x00000005u; /* TIMMODE=1 (dual 32-bit unchained), TIM12RS=1 */
     TMR0_INTCTL = 0x00000003u; /* clear pending & enable PRDINTEN12 */
 
@@ -287,13 +293,20 @@ static void led_timer_start_6khz() {
     INTC_EVTCLR0 = (1u << 4);
     ICR = (1u << 6);
     IER |= (1u << 6);
-
-    TMR0_TCR = (2u << 6); /* ENAMODE12 = 2 (continuous) */
 }
 
 /* 48 kHz Stereo Audio Callback (runs inside EDMA3 CC0 INT5 ISR @ 750 Hz = 1.333 ms/block) */
 extern "C" void elz_audio_callback(const int32_t* rx, int32_t* tx, uint32_t nframes) {
     uint32_t t0 = TSCL;
+
+    /* 0. Phase-Locked LED Matrix Step (Tick A @ exact t = 0 us) + One-Shot Mid-Block Arm (Tick B @ t = 666.7 us)! */
+    led_matrix_step_row();
+    TMR0_TCR     = 0u;
+    TMR0_TIM12   = 0u;
+    TMR0_PRD12   = 16000u;
+    TMR0_INTCTL  = 0x00000003u;
+    INTC_EVTCLR0 = (1u << 4);
+    TMR0_TCR     = (1u << 6); /* ENAMODE12 = 1 (one-shot -> fires INT6 at t = 666.7 us during idle main loop!) */
 
     /* 1. Fast branchless ms counter (4/3 ms per block -> exact ms clock, zero division!) */
     uint32_t acc = g_isr_tick_ms_acc + 4u;
@@ -463,6 +476,32 @@ static void append_str(char* dst, int cap, const char* src) {
     dst[l] = '\0';
 }
 
+static void boot_wt_progress(int done, int total) {
+    if (total <= 0) total = 24;
+    if (done < 0) done = 0;
+    if (done > total) done = total;
+    ui::Canvas sc(g_fb);
+    sc.clear(col::BG);
+    sc.text_center(120, 128, "WAVETABLES", col::TEXT, 1);
+
+    char sub[24];
+    char n1[8], n2[8];
+    ui::Canvas::fmt_int(done, n1, sizeof(n1));
+    ui::Canvas::fmt_int(total, n2, sizeof(n2));
+    sub[0] = '\0';
+    append_str(sub, sizeof(sub), "INDEX ");
+    append_str(sub, sizeof(sub), n1);
+    append_str(sub, sizeof(sub), "/");
+    append_str(sub, sizeof(sub), n2);
+    sc.text_center(120, 146, sub, col::DIM, 1);
+
+    const int bx = 44, by = 166, bw = 152, bh = 6;
+    sc.stroke_rect(bx, by, bw, bh, col::GRID);
+    int fw = (bw - 2) * done / total;
+    if (fw > 0) sc.fill_rect(bx + 1, by + 1, fw, bh - 2, col::ENC_BLUE);
+    lcd_flush_fast();
+}
+
 int main(void) {
     /* 0. Start 456 MHz cycle counter & cleanly invalidate L1D/L1P + enable DDR2 cache BEFORE interrupts! */
     TSCL = 0u;
@@ -479,7 +518,7 @@ int main(void) {
     GrooveboxApp* app = new (g_app_storage) GrooveboxApp();
     app->init(DDR2_TAPE_POOL, DDR2_TAPE_CAP, DDR2_SAMPLE_POOL, DDR2_SAMPLE_CAP);
     power_telemetry_update(*app, true);
-    (void)app->mount_and_load_sd();
+    (void)app->mount_and_load_sd(boot_wt_progress);
     g_app = app;
 
     /* Show initial pitch-black OP-1 screen immediately */

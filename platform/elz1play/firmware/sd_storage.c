@@ -650,6 +650,315 @@ void elz_sd_get_diag(int32_t* out_err, uint32_t* out_stage, uint32_t* out_st0) {
     if (out_st0)   *out_st0   = g_sd_last_st0;
 }
 
+/* Read an arbitrary byte range [file_off .. file_off + len) from a FAT32 cluster chain
+ * by skipping preceding clusters via FAT lookup without reading their data sectors! */
+static int sd_read_file_range(uint32_t start_clus, uint32_t file_size,
+                              uint32_t file_off, void* dst, uint32_t len) {
+    if (!g_sd.ready || start_clus < 2u || file_off + len > file_size) return -1;
+    uint32_t clus_bytes = g_sd.sec_per_clus * 512u;
+    if (clus_bytes == 0u) return -2;
+
+    uint32_t skip_clus = file_off / clus_bytes;
+    uint32_t in_clus   = file_off % clus_bytes;
+    uint32_t clus = start_clus;
+    for (uint32_t k = 0u; k < skip_clus; k++) {
+        clus = fat_get(clus);
+        if (clus < 2u || clus >= 0x0FFFFFF8u) return -3;
+    }
+
+    uint8_t* outp = (uint8_t*)dst;
+    uint32_t rem = len;
+    while (rem > 0u && clus >= 2u && clus < 0x0FFFFFF8u) {
+        uint32_t base = clus_to_lba(clus);
+        uint32_t s = in_clus >> 9;
+        uint32_t boff = in_clus & 511u;
+        in_clus = 0u;
+        for (; s < g_sd.sec_per_clus && rem > 0u; s++) {
+            if (sd_read_sec(base + s, g_sec_buf) != 0) return -4;
+            uint32_t avail = 512u - boff;
+            uint32_t n = (rem < avail) ? rem : avail;
+            for (uint32_t i = 0u; i < n; i++) *outp++ = g_sec_buf[boff + i];
+            rem -= n;
+            boff = 0u;
+        }
+        if (rem > 0u) clus = fat_get(clus);
+    }
+    return (rem == 0u) ? 0 : -5;
+}
+
+/* Scan SD root directory for ANY manufacturer stock firmware `.bin` (`cmtd` containing
+ * `type 2 pmtd` -> `PWDD` chunk) and extract ONLY the 132 KB `PWDD` wavetable payload.
+ * Uses a dedicated 512-byte directory snapshot so probing candidates never clobbers root scan! */
+static uint8_t g_dir_scan_buf[512] __attribute__((aligned(8)));
+static uint8_t g_hdr_probe_buf[256] __attribute__((aligned(8)));
+
+int elz_sd_load_stock_wt_pwdd(void* dst, uint32_t max_bytes, uint32_t* out_size) {
+    if (!g_sd.ready || !dst || max_bytes < 0x700u) return -1;
+
+    uint32_t clus = g_sd.root_clus;
+    for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        uint32_t base = clus_to_lba(clus);
+        for (uint32_t s = 0u; s < g_sd.sec_per_clus; s++) {
+            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return -2;
+            for (uint32_t off = 0u; off < 512u; off += 32u) {
+                uint8_t first = g_dir_scan_buf[off];
+                if (first == 0x00u) return -3;
+                if (first == 0xE5u) continue;
+                uint8_t attr = g_dir_scan_buf[off + 11u];
+                if (attr & 0x18u) continue; /* skip LFN / Volume / Subdir */
+
+                uint32_t fsize = rd32(g_dir_scan_buf + off + 28u);
+                /* Manufacturer stock firmware `.bin` is ~10.5 MB; quickly skip small state/proj files */
+                if (fsize < 1048576u) continue;
+                uint32_t fclus = ((uint32_t)rd16(g_dir_scan_buf + off + 20u) << 16) |
+                                  (uint32_t)rd16(g_dir_scan_buf + off + 26u);
+                if (fclus < 2u) continue;
+
+                /* Probe first 256 bytes for `cmtd` container with a `type 2 pmtd` entry */
+                if (sd_read_file_range(fclus, fsize, 0u, g_hdr_probe_buf, 256u) != 0) continue;
+                if (g_hdr_probe_buf[0] != 'c' || g_hdr_probe_buf[1] != 'm' ||
+                    g_hdr_probe_buf[2] != 't' || g_hdr_probe_buf[3] != 'd') continue;
+                uint32_t family = rd32(g_hdr_probe_buf + 0x10u);
+                uint32_t cnt    = rd32(g_hdr_probe_buf + 0x14u);
+                if (family != 8u || cnt < 2u || cnt > 8u) continue;
+
+                uint32_t pmtd_off = 0u, pmtd_sz = 0u;
+                for (uint32_t e = 0u; e < cnt; e++) {
+                    uint32_t eo = 0x18u + e * 24u;
+                    if (eo + 24u > 256u) break;
+                    uint32_t etype = rd32(g_hdr_probe_buf + eo);
+                    if (etype == 2u) {
+                        pmtd_off = rd32(g_hdr_probe_buf + eo + 16u);
+                        pmtd_sz  = rd32(g_hdr_probe_buf + eo + 20u);
+                        break;
+                    }
+                }
+                if (pmtd_sz < 0x1000u || pmtd_off + pmtd_sz > fsize) continue;
+
+                /* Probe `pmtd` header (first 256 bytes) to locate `PWDD` chunk */
+                if (sd_read_file_range(fclus, fsize, pmtd_off, g_hdr_probe_buf, 256u) != 0) continue;
+                if (g_hdr_probe_buf[0] != 'p' || g_hdr_probe_buf[1] != 'm' ||
+                    g_hdr_probe_buf[2] != 't' || g_hdr_probe_buf[3] != 'd') continue;
+
+                uint32_t chunk_off = 0x80u;
+                uint32_t pwdd_off = 0u, pwdd_sz = 0u;
+                for (uint32_t c = 0u; c < 8u; c++) {
+                    uint32_t co = 0x20u + c * 12u;
+                    uint32_t csz = rd32(g_hdr_probe_buf + co + 8u);
+                    if (g_hdr_probe_buf[co] == 'P' && g_hdr_probe_buf[co + 1u] == 'W' &&
+                        g_hdr_probe_buf[co + 2u] == 'D' && g_hdr_probe_buf[co + 3u] == 'D') {
+                        pwdd_off = pmtd_off + chunk_off;
+                        pwdd_sz  = csz;
+                        break;
+                    }
+                    chunk_off += csz;
+                }
+                if (pwdd_sz < 0x700u || pwdd_sz > max_bytes || pwdd_off + pwdd_sz > fsize) continue;
+
+                /* Stream ONLY the 132 KB PWDD wavetable payload! */
+                if (sd_read_file_range(fclus, fsize, pwdd_off, dst, pwdd_sz) == 0) {
+                    if (out_size) *out_size = pwdd_sz;
+                    return 0;
+                }
+            }
+        }
+        clus = fat_get(clus);
+    }
+    return -4;
+}
+
+/* Cached location of `ELZ_1 play Contents.bin` (`WTLS`, 24 x 256 x 2048 f32) found in SD root */
+static uint32_t g_contents_clus = 0u;
+static uint32_t g_contents_size = 0u;
+static uint8_t  g_wtls_hdr_buf[2560] __attribute__((aligned(8)));
+static float    g_wt_fbuf[64 * 128]  __attribute__((aligned(8)));
+
+int elz_sd_find_contents_wt24(uint32_t* out_file_size) {
+    g_contents_clus = 0u;
+    g_contents_size = 0u;
+    if (!g_sd.ready) return -1;
+
+    uint32_t clus = g_sd.root_clus;
+    for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        uint32_t base = clus_to_lba(clus);
+        for (uint32_t s = 0u; s < g_sd.sec_per_clus; s++) {
+            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return -2;
+            for (uint32_t off = 0u; off < 512u; off += 32u) {
+                uint8_t first = g_dir_scan_buf[off];
+                if (first == 0x00u) return -3;
+                if (first == 0xE5u) continue;
+                uint8_t attr = g_dir_scan_buf[off + 11u];
+                if (attr & 0x18u) continue;
+
+                uint32_t fsize = rd32(g_dir_scan_buf + off + 28u);
+                /* 24 tables x 256 frames x 2048 floats = 50,331,648 B + header (~50.3 MB) */
+                if (fsize < 40000000u) continue;
+                uint32_t fclus = ((uint32_t)rd16(g_dir_scan_buf + off + 20u) << 16) |
+                                  (uint32_t)rd16(g_dir_scan_buf + off + 26u);
+                if (fclus < 2u) continue;
+
+                if (sd_read_file_range(fclus, fsize, 0u, g_hdr_probe_buf, 64u) != 0) continue;
+                if (g_hdr_probe_buf[0] != 'W' || g_hdr_probe_buf[1] != 'T' ||
+                    g_hdr_probe_buf[2] != 'L' || g_hdr_probe_buf[3] != 'S') continue;
+                uint32_t cnt = rd32(g_hdr_probe_buf + 12u);
+                if (cnt != 24u) continue;
+
+                g_contents_clus = fclus;
+                g_contents_size = fsize;
+                if (out_file_size) *out_file_size = fsize;
+                return 0;
+            }
+        }
+        clus = fat_get(clus);
+    }
+    return -4;
+}
+
+static void clean_wt_name_c(char dst[16], const uint8_t* src, uint32_t max_in) {
+    int out = 0;
+    for (uint32_t i = 0u; i < max_in && src[i] != 0u && out < 15; i++) {
+        char c = (char)src[i];
+        if (c == '.' && (i + 1u < max_in) && (src[i + 1u] == 'w' || src[i + 1u] == 'W')) break;
+        if (c >= 'a' && c <= 'z') c = (char)(c - ('a' - 'A'));
+        dst[out++] = c;
+    }
+    while (out > 1 && dst[out - 1] == ' ') out--;
+    dst[out] = '\0';
+}
+
+/* Forward-only streaming cursor to read 16-sector (8,192 B) frames out of 50.3 MB Contents.bin
+ * with O(1) incremental cluster hops (zero redundant FAT walks!). */
+typedef struct {
+    uint32_t start_clus;
+    uint32_t file_size;
+    uint32_t cur_clus;
+    uint32_t cur_cidx;
+} sd_stream_t;
+
+static int sd_stream_read_frame8k(sd_stream_t* st, uint32_t target_off, float out128[128]) {
+    uint32_t clus_bytes = g_sd.sec_per_clus * 512u;
+    if (clus_bytes == 0u || target_off + 8192u > st->file_size) return -1;
+
+    uint32_t want_cidx = target_off / clus_bytes;
+    uint32_t in_clus   = target_off % clus_bytes;
+    if (want_cidx < st->cur_cidx) {
+        st->cur_clus = st->start_clus;
+        st->cur_cidx = 0u;
+    }
+    while (st->cur_cidx < want_cidx) {
+        st->cur_clus = fat_get(st->cur_clus);
+        if (st->cur_clus < 2u || st->cur_clus >= 0x0FFFFFF8u) return -2;
+        st->cur_cidx++;
+    }
+
+    uint32_t c = st->cur_clus;
+    uint32_t s = in_clus >> 9;
+    /* All WTLS float32 frames start on 512-byte boundaries (0xA00 + k*8192), read 16 sectors! */
+    for (int sec = 0; sec < 16; sec++) {
+        if (s >= g_sd.sec_per_clus) {
+            c = fat_get(c);
+            if (c < 2u || c >= 0x0FFFFFF8u) return -3;
+            st->cur_clus = c;
+            st->cur_cidx++;
+            s = 0u;
+        }
+        if (sd_read_sec(clus_to_lba(c) + s, g_sec_buf) != 0) return -4;
+        const float* fsec = (const float*)g_sec_buf;
+        for (int b = 0; b < 8; b++) {
+            float acc = 0.0f;
+            const float* grp = fsec + (b * 16);
+            for (int k = 0; k < 16; k++) acc += grp[k];
+            out128[sec * 8 + b] = acc * (1.0f / 16.0f);
+        }
+        s++;
+    }
+    return 0;
+}
+
+int elz_sd_stream_contents_wt24(char out_names[24][16], int16_t* out_pcm, elz_wt_progress_cb_t progress_cb) {
+    if (!g_sd.ready || !out_names || !out_pcm) return -1;
+    if (g_contents_clus < 2u) {
+        if (elz_sd_find_contents_wt24(0) != 0) return -2;
+    }
+
+    /* Read 2,560-byte WTLS header */
+    if (sd_read_file_range(g_contents_clus, g_contents_size, 0u, g_wtls_hdr_buf, 2560u) != 0) return -3;
+    if (g_wtls_hdr_buf[0] != 'W' || g_wtls_hdr_buf[1] != 'T' ||
+        g_wtls_hdr_buf[2] != 'L' || g_wtls_hdr_buf[3] != 'S') return -4;
+
+    uint32_t hdr_sz = rd32(g_wtls_hdr_buf + 4u);
+    uint32_t count  = rd32(g_wtls_hdr_buf + 12u);
+    if (count != 24u || hdr_sz < 64u || hdr_sz > 2560u) return -5;
+    uint32_t payload_base = (hdr_sz + 255u) & ~255u;
+
+    uint32_t rel_off[24];
+    uint32_t pos = 16u;
+    for (int t = 0; t < 24; t++) {
+        if (pos + 16u > hdr_sz) return -6;
+        uint32_t esz  = rd32(g_wtls_hdr_buf + pos + 4u);
+        uint32_t esub = rd32(g_wtls_hdr_buf + pos + 12u);
+        if (esz < 16u || pos + esz > hdr_sz) return -7;
+        out_names[t][0] = '\0';
+        rel_off[t] = (uint32_t)t * 0x200000u;
+        uint32_t epos = pos + 16u;
+        for (uint32_t s = 0u; s < esub && epos + 16u <= pos + esz; s++) {
+            uint32_t ssz = rd32(g_wtls_hdr_buf + epos + 4u);
+            if (ssz < 16u || epos + ssz > pos + esz) break;
+            const uint8_t* sp = g_wtls_hdr_buf + epos + 16u;
+            uint32_t plen = ssz - 16u;
+            if (g_wtls_hdr_buf[epos] == 'W' && g_wtls_hdr_buf[epos + 1u] == 'T' &&
+                g_wtls_hdr_buf[epos + 2u] == 'N' && g_wtls_hdr_buf[epos + 3u] == 'M') {
+                clean_wt_name_c(out_names[t], sp, plen);
+            } else if (g_wtls_hdr_buf[epos] == 'W' && g_wtls_hdr_buf[epos + 1u] == 'T' &&
+                       g_wtls_hdr_buf[epos + 2u] == 'P' && g_wtls_hdr_buf[epos + 3u] == 'L' && plen >= 8u) {
+                rel_off[t] = rd32(sp);
+            }
+            epos += ssz;
+        }
+        if (!out_names[t][0]) { out_names[t][0] = 'W'; out_names[t][1] = 'T'; out_names[t][2] = '\0'; }
+        pos += esz;
+    }
+
+    if (progress_cb) progress_cb(0, 24);
+
+    sd_stream_t st;
+    st.start_clus = g_contents_clus;
+    st.file_size  = g_contents_size;
+    st.cur_clus   = g_contents_clus;
+    st.cur_cidx   = 0u;
+
+    for (int t = 0; t < 24; t++) {
+        float tbl_pk = 1e-5f;
+        for (int fi = 0; fi < 64; fi++) {
+            uint32_t src_f = ((uint32_t)fi * 255u + 31u) / 63u;
+            uint32_t foff  = payload_base + rel_off[t] + src_f * 8192u;
+            float* dst_row = g_wt_fbuf + fi * 128;
+            if (sd_stream_read_frame8k(&st, foff, dst_row) != 0) return -8;
+
+            /* Remove per-frame DC offset cleanly (prevents PWM-Phase / Bass morph thumps!) */
+            float mean = 0.0f;
+            for (int i = 0; i < 128; i++) mean += dst_row[i];
+            mean *= (1.0f / 128.0f);
+            for (int i = 0; i < 128; i++) {
+                float v = dst_row[i] - mean;
+                dst_row[i] = v;
+                float a = (v < 0.0f) ? -v : v;
+                if (a > tbl_pk) tbl_pk = a;
+            }
+        }
+        float scale = 31500.0f / tbl_pk;
+        int16_t* dst_tbl = out_pcm + (uint32_t)t * (64u * 128u);
+        for (int i = 0; i < 64 * 128; i++) {
+            float v = g_wt_fbuf[i] * scale;
+            if (v >  32760.0f) v =  32760.0f;
+            if (v < -32760.0f) v = -32760.0f;
+            dst_tbl[i] = (int16_t)v;
+        }
+        if (progress_cb) progress_cb(t + 1, 24);
+    }
+    return 0;
+}
+
 void elz_hw_set_aux_gain(float gain01) {
     /* Map 0.0..1.0 -> 0..108 half-dB steps (0.0 dB Line-In .. +54.0 dB Hardware Mic Preamp!)
      * Enable 2.5V MICBIAS above 50% (mic boost zone) for 3.5 mm electret microphones! */

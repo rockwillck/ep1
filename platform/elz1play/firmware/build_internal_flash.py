@@ -37,7 +37,7 @@ FLASH_OBJ_DIR = OUT_DIR / "flash_stub"
 sys.path.insert(0, str(ROOT / "tools" / "packer"))
 import pack_firmware as pf
 
-FW_VERSION = (9, 1, 11)
+FW_VERSION = (9, 1, 14)
 EMBEDDED_VA = 0xC25C9800
 STUB_ENTRY_VA = 0xC28B0500
 STACK_VA = 0xC2800000

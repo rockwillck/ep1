@@ -1,7 +1,7 @@
 # EP1 OS
 EP1 OS is a drop-in firmware replacement for the ELZ_1 Play.
 
-It changes the ELZ_1 Play from an experimental synthesizer to a more conventional groovebox or idea machine. EP1 OS features a four-track tape-style looper, an endless sequencer, a sample editor, a three-voice synthesizer, and a physically-modeled string instrument.
+It changes the ELZ_1 Play from an experimental synthesizer to a more conventional groovebox or idea machine. EP1 OS features a four-track tape-style looper, an endless sequencer, a sample editor, a three-voice synthesizer, a physically-modeled string instrument, and a wavetable engine.
 
 A full manual and set of all views is available on the [site](https://ep1.choi.kim).
 
@@ -23,10 +23,21 @@ EP1 OS flashes onto a Sonicware ELZ_1 Play using its built-in update mode. It on
 
 | Task | How |
 | --- | --- |
-| **Normal boot** | Press **POWER**. Boots straight from internal flash (no SD card needed to boot; keep a FAT32 SD card in to save projects, patches, samples, and WAV exports). |
+| **Normal boot** | Press **POWER**. Boots straight from internal flash (no SD card needed to boot; keep a FAT32 SD card in to save projects, patches, samples, WAV exports, and stock wavetables). |
 | **Test a build from SD** | Put `ELZBOOT.BIN` at the root of the SD card and hold **FN** while powering on. Runs the SD build without touching internal flash. |
 | **Hardware diagnostic** | Hold **FN** at power-on with no `ELZBOOT.BIN` on the SD card. |
 | **Return to stock** | Put Sonicware's official `ELZ_1 play.bin` on the SD card, hold **1 (SYNTH) + POWER**, select **SYSTEM UPDATE**, press **OK** twice, and restart when prompted. |
+
+### Stock wavetables (optional)
+
+EP1 OS doesn't bundle Sonicware's proprietary wavetable ROMs—out of the box, the **WAVE** engine uses 16 built-in synthesized wavetables. To unlock all 40 official ELZ_1 Play wavetables (the 24 Sonicware tables `01 TRI-PHASE`–`24 RANDOM` and the 16 Waldorf tables `25 RESONT 2`–`40 ANOTHERWT`), load them straight from Sonicware's own update files on your SD card:
+
+1. Go to the [**Sonicware Downloads page**](https://sonicware.jp/pages/downloads) (under **ELZ_1 play**) and download [**Ver.2.0.109**](https://www.sonicware.co.jp/DL/ELZ_1_play/Firmware/ELZ_1_play_v2_0_109.zip)—this single zip contains both files.
+2. Unzip it and copy `ELZ_1 play Contents.bin` to the root of your SD card. This adds the 24 Sonicware wavetables (`TRI-PHASE`, `FORMANT`, `EP VINTAGE`, `FM+FOLD`, etc.).
+3. Rename Sonicware's `ELZ_1 play.bin` from that zip (or from [**Ver.3.1.149**](https://www.sonicware.co.jp/DL/ELZ_1_play/Firmware/ELZ_1_play_V3_1_149.zip)) to `STOCK.BIN` so it doesn't overwrite EP1 OS's `ELZ_1 play.bin`, and copy `STOCK.BIN` to the root of your SD card. This adds the 16 Waldorf wavetables.
+4. Insert the SD card and power on. The first boot indexes `Contents.bin` (about 6–8 seconds with a progress bar) and writes a small cache (`ELZWT24.BIN`) on the card so later boots stay fast.
+
+You can use either file on its own (24 or 16 tables), both together (all 40), or neither (16 built-in fallbacks). Removing `ELZ_1 play Contents.bin` automatically ignores the cache.
 
 ### Building from source
 
@@ -60,7 +71,7 @@ Colors match the knobs: cyan moves with **A**, orange with **B**, pink with **C*
 
 ### Sound
 
-Each of the four engines keeps its own patch and EQ/FX settings. Turn **TYPE** (or tap **+ / -**) on any view to step through its tabs.
+Each of the five engines keeps its own patch and EQ/FX settings. Turn **TYPE** (or tap **+ / -**) on any view to step through its tabs.
 
 | View | Button | A (Cyan) | B (Orange) | C (Pink) | D (Violet) |
 | --- | --- | --- | --- | --- | --- |
@@ -68,9 +79,11 @@ Each of the four engines keeps its own patch and EQ/FX settings. Turn **TYPE** (
 | **ENGINE · STR** | `1` / `2` | Pluck to Bow | Damping | Body resonance | Brightness / tone |
 | **ENGINE · SMP** | `1` | Sample start | Sample end | Tune | Loop on/off |
 | **ENGINE · DRM** | `1` | Slice start | Slice end | Slice pitch | Slice gain |
+| **ENGINE · WAVE** | `1` | Wavetable (01–40) | Morph position | Stereo unison detune | Sub oscillator (-1 oct) |
 | **SHAPE · LAYER** | `2` (SYNTH) | Wave shape | Octave (**FN+B** semi) | Detune | Pulse / morph |
 | **SHAPE · SMP MODE** | `2` (SMP) | Start | End | FWD / REV | WARP (**FN+D** loop) |
 | **SHAPE · SLICE** | `2` (DRM) | Slice start | Slice end | Slice pitch | Slice gain |
+| **SHAPE · WT MORPH** | `2` (WAVE) | Table B (**TYPE** / **+ -**) | Table B morph pos | Table A ↔ B blend mix | Phase warp (**FN+D** oct) |
 | **MOTION · AMP** | `3` | Attack | Decay | Sustain | Release |
 | **MOTION · MOD** | `3` | Attack | Decay | Sustain | Mod amt (**FN+D** rel) |
 | **MOTION · LFO** | `3` | Rate | Depth | Wave | Target |

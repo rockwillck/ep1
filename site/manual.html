@@ -764,7 +764,7 @@
           <tbody>
             <tr>
               <th scope="row">Normal boot</th>
-              <td>Press <kbd>POWER</kbd>. Boots straight from internal flash (an SD card isn't needed to boot, only to save projects, patches, samples, and WAVs).</td>
+              <td>Press <kbd>POWER</kbd>. Boots straight from internal flash (an SD card isn't needed to boot, only to save projects, patches, samples, WAVs, and stock wavetables).</td>
             </tr>
             <tr>
               <th scope="row">Test a build from SD</th>
@@ -781,6 +781,20 @@
           </tbody>
         </table>
       </div>
+
+      <h3 class="sub-title">STOCK WAVETABLES (OPTIONAL)</h3>
+      <p class="sec-lead">
+        EP1 OS does not bundle Sonicware's proprietary wavetable ROMs—out of the box, the <code>WAVE</code> engine uses 16 built-in synthesized tables. To unlock all 40 official ELZ_1 play wavetables (the 24 Sonicware tables <code>01 TRI-PHASE</code>–<code>24 RANDOM</code> and the 16 Waldorf tables <code>25 RESONT 2</code>–<code>40 ANOTHERWT</code>), load them directly from Sonicware's own update files on your SD card:
+      </p>
+      <ol class="step-list">
+        <li>Go to the <a href="https://sonicware.jp/pages/downloads" class="inline-link">Sonicware Downloads page</a> (under <strong>ELZ_1 play</strong>) and download <a href="https://www.sonicware.co.jp/DL/ELZ_1_play/Firmware/ELZ_1_play_v2_0_109.zip" class="inline-link">Ver.2.0.109</a>—this single zip includes both wavetable files.</li>
+        <li>Unzip it and copy <code>ELZ_1 play Contents.bin</code> to the root of your SD card. This adds the 24 Sonicware wavetables (<code>TRI-PHASE</code>, <code>FORMANT</code>, <code>EP VINTAGE</code>, <code>FM+FOLD</code>, etc.).</li>
+        <li>Rename Sonicware's <code>ELZ_1 play.bin</code> from that zip (or from <a href="https://www.sonicware.co.jp/DL/ELZ_1_play/Firmware/ELZ_1_play_V3_1_149.zip" class="inline-link">Ver.3.1.149</a>) to <code>STOCK.BIN</code> so it doesn't overwrite EP1 OS's <code>ELZ_1 play.bin</code>, and copy <code>STOCK.BIN</code> to the root of your SD card. This adds the 16 Waldorf wavetables.</li>
+        <li>Insert the SD card and power on. The first boot indexes <code>Contents.bin</code> (about 6–8 seconds with a progress bar) and saves a small cache (<code>ELZWT24.BIN</code>) on the card so later boots stay fast.</li>
+      </ol>
+      <p class="note-line">
+        You can put either file on the SD card by itself (24 or 16 tables), both together (all 40), or neither (16 built-in fallbacks). Removing <code>ELZ_1 play Contents.bin</code> automatically stops using the cache.
+      </p>
 
       <h3 class="sub-title">BUILDING FROM SOURCE</h3>
       <p class="sec-lead">
@@ -868,7 +882,7 @@ python platform/desktop/build_sim.py</code></pre>
         <h2 class="sec-title">SOUND</h2>
       </div>
       <p class="sec-lead">
-        Each of the four engines keeps its own patch and EQ/FX state. Use <kbd>TYPE</kbd> (or <kbd>+</kbd> / <kbd>-</kbd>) on any view to step through its tabs.
+        Each of the five engines keeps its own patch and EQ/FX state. Use <kbd>TYPE</kbd> (or <kbd>+</kbd> / <kbd>-</kbd>) on any view to step through its tabs.
       </p>
 
       <div class="knob-grid">
@@ -908,6 +922,32 @@ python platform/desktop/build_sim.py</code></pre>
             <li><kbd class="k-b">B</kbd><span>Sample / slice end</span></li>
             <li><kbd class="k-c">C</kbd><span>Tune / slice pitch</span></li>
             <li><kbd class="k-d">D</kbd><span>Loop (SMP) or Gain (DRM)</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">ENGINE · WAVE</h3>
+            <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd></span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Wavetable (01–40)</span></li>
+            <li><kbd class="k-b">B</kbd><span>Morph position</span></li>
+            <li><kbd class="k-c">C</kbd><span>Stereo unison detune</span></li>
+            <li><kbd class="k-d">D</kbd><span>Sub oscillator (-1 oct)</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">SHAPE · WT MORPH</h3>
+            <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 2 (Shape / Layer)" title="Button 2 · Shape / Layer"><svg aria-hidden="true"><use href="#elz-btn-2"/></svg></kbd></span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Table B (or <kbd>TYPE</kbd> / <kbd>+</kbd> <kbd>-</kbd>)</span></li>
+            <li><kbd class="k-b">B</kbd><span>Table B morph position</span></li>
+            <li><kbd class="k-c">C</kbd><span>Table A ↔ B blend mix</span></li>
+            <li><kbd class="k-d">D</kbd><span>Phase warp (<kbd>FN</kbd>+<kbd class="k-d">D</kbd> oct)</span></li>
           </ul>
         </article>
 

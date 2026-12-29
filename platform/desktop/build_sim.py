@@ -14,6 +14,7 @@ OUT_EXE = OUT_DIR / "elz_sim.exe"
 
 SRCS = [
     ROOT / "core" / "audio" / "dsp_math.cpp",
+    ROOT / "core" / "audio" / "wavetable_bank.cpp",
     ROOT / "core" / "audio" / "synth_engine.cpp",
     ROOT / "core" / "audio" / "fx_eq.cpp",
     ROOT / "core" / "audio" / "sequencer.cpp",
@@ -28,22 +29,28 @@ SRCS = [
 
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    obj_dir = OUT_DIR / "sim_objs"
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    print("Compiling Windows Desktop Simulator...")
+    objs = []
+    for s in SRCS:
+        op = obj_dir / (s.stem + ".o")
+        objs.append(str(op))
+        opt = "-O1" if s.name == "groovebox_app.cpp" else "-O2"
+        subprocess.run(
+            [str(GPP), "-std=c++14", opt, "-Wall", "-Wextra", "-Wno-unused-parameter", "-c", str(s), "-o", str(op)],
+            check=True,
+        )
     cmd = [
         str(GPP),
-        "-std=c++14",
-        "-O2",
-        "-Wall",
-        "-Wextra",
-        "-Wno-unused-parameter",
         "-static",
         "-mwindows",
-        *[str(s) for s in SRCS],
+        *objs,
         "-lgdi32",
         "-lwinmm",
         "-o",
         str(OUT_EXE),
     ]
-    print("Compiling Windows Desktop Simulator...")
     subprocess.run(cmd, check=True)
     print(f"Built {OUT_EXE} ({OUT_EXE.stat().st_size} bytes)")
     return 0

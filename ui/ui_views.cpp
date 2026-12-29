@@ -1,5 +1,6 @@
 #include "ui_views.h"
 #include "art_sprites.h"
+#include "../core/audio/wavetable_bank.h"
 #include <math.h>
 
 namespace elz {
@@ -8,7 +9,7 @@ namespace ui {
 static const char* WAVE_NAMES[WAVE_COUNT]      = {"SINE", "TRI", "SAW", "SQR", "SUB", "NOISE"};
 static const char* MOD_NAMES[MOD_TARGET_COUNT] = {"CUT", "RES", "PCH", "SHP", "LYB", "PAN"};
 static const char* LFO_NAMES[LFO_COUNT]        = {"SIN", "TRI", "SAW", "SQR"};
-static const char* ENG_SHORT[ENGINE_COUNT]     = {"SYNTH", "STR", "SMP", "DRM"};
+static const char* ENG_SHORT[ENGINE_COUNT]     = {"SYNTH", "STR", "SMP", "DRM", "WAVE"};
 
 /* Whisper-minimal top status strip floating directly on pure #000000 black */
 static void draw_minimal_header(Canvas& g, const GrooveboxApp& app, const char* title, uint32_t now_ms) {
@@ -94,7 +95,7 @@ static void draw_min_tabs(Canvas& g, const char* const* labels, int count, int a
 /* ==================== VIEW 1: ENGINE (PURE BLACK OP-1 VECTOR GRAPHICS) ==================== */
 static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) {
     draw_minimal_header(g, app, "ENGINE", now_ms);
-    draw_min_tabs(g, ENG_SHORT, 4, (int)app.patch.engine, col::ENC_BLUE);
+    draw_min_tabs(g, ENG_SHORT, ENGINE_COUNT, (int)app.patch.engine, col::ENC_BLUE);
 
     char b0[10], b1[10], b2[10], b3[10];
 
@@ -306,6 +307,158 @@ static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         g.draw_knob_min(1, "DAMP", b1, col::ENC_MINT);
         g.draw_knob_min(2, "BODY", b2, col::ENC_WHITE);
         g.draw_knob_min(3, "TONE", b3, col::ENC_CORAL);
+
+    } else if (app.patch.engine == ENGINE_WAVETABLE) {
+        /* 3D Isometric Wavetable Waterfall of Authentic Stock ELZ_1 play Wavetables!
+         * Strict Color Map: CYAN(A)=TBL, ORANGE(B)=POS (live morph slice!), PINK(C)=DET (unison ribbon),
+         *                   VIOLET(D)=SUB (-1 oct sub baseline) */
+        const bool retro = (app.settings.ui_style == STYLE_RETRO);
+        const int wt_n   = WavetableBank::num_tables();
+        const int tbl_a  = ((int)app.patch.wt_p.table_a < wt_n) ? (int)app.patch.wt_p.table_a : 0;
+        const float pos_knob = dsp::clampf(app.patch.wt_p.pos_a, 0.0f, 1.0f);
+        const float pos_live = dsp::clampf(app.sound.wt_live_pos(), 0.0f, 1.0f);
+        const float det_amt  = dsp::clampf(app.patch.wt_p.detune, 0.0f, 1.0f);
+        const float sub_amt  = dsp::clampf(app.patch.wt_p.sub_level, 0.0f, 1.0f);
+        const float warp_amt = dsp::clampf(app.patch.wt_p.warp, 0.0f, 1.0f);
+        const float warp_k   = 0.5f - warp_amt * 0.42f;
+        const float inv_wk   = 0.5f / warp_k;
+        const float inv_1mwk = 0.5f / (1.0f - warp_k);
+
+        /* Crisp Wavetable Header Badge (e.g., "07 FORMANT2" or "07 VOWEL FORM") */
+        char hdr_lbl[24];
+        int n1 = tbl_a + 1;
+        hdr_lbl[0] = (char)('0' + (n1 / 10));
+        hdr_lbl[1] = (char)('0' + (n1 % 10));
+        hdr_lbl[2] = ' ';
+        const char* nm = WavetableBank::table_name(tbl_a);
+        int hi = 3;
+        while (nm[hi - 3] && hi < 22) { hdr_lbl[hi] = nm[hi - 3]; hi++; }
+        hdr_lbl[hi] = '\0';
+        g.text_center(120, 46, hdr_lbl, col::ENC_BLUE, 1);
+
+        /* Isometric perspective projection for waterfall:
+         * z=0 (front, pos=0): x=[18..182], base_y=208
+         * z=1 (back,  pos=1): x=[56..220], base_y=94 */
+        auto proj_wt = [](float u, float z, float amp_px, int& ox, int& oy) {
+            const float x0 = 18.0f + z * 38.0f;
+            const float w  = 164.0f;
+            const float by = 208.0f - z * 114.0f;
+            ox = (int)(x0 + u * w);
+            oy = (int)(by - amp_px);
+        };
+
+        auto eval_wt_vis = [&](int tbl, float pos, float u) -> float {
+            float ph = u;
+            if (warp_amt > 0.005f) {
+                ph = (ph < warp_k) ? (ph * inv_wk) : (0.5f + (ph - warp_k) * inv_1mwk);
+            }
+            return WavetableBank::sample_bilinear(tbl, pos, ph);
+        };
+
+        /* Receding isometric side rails (frame the 3D wavetable plane cleanly) */
+        int rlx0, rly0, rlx1, rly1, rrx0, rry0, rrx1, rry1;
+        proj_wt(0.0f, 0.0f, 0.0f, rlx0, rly0);
+        proj_wt(0.0f, 1.0f, 0.0f, rlx1, rly1);
+        proj_wt(1.0f, 0.0f, 0.0f, rrx0, rry0);
+        proj_wt(1.0f, 1.0f, 0.0f, rrx1, rry1);
+        g.line(rlx0, rly0, rlx1, rly1, col::GRID);
+        g.line(rrx0, rry0, rrx1, rry1, col::GRID);
+
+        /* Draw 9 receding background slices (back-to-front) from real STOCK_WT_DATA */
+        const int NUM_SLICES = 9;
+        const int SEGS = 44;
+        for (int s = NUM_SLICES - 1; s >= 0; s--) {
+            float z = (float)s / (float)(NUM_SLICES - 1);
+            float dist = z - pos_live;
+            if (dist < 0.0f) dist = -dist;
+            uint16_t sc = (dist < 0.14f) ? col::MUTED : ((s < 4) ? col::DIM : col::GRID);
+            int px = 0, py = 0;
+            for (int i = 0; i <= SEGS; i++) {
+                float u = (float)i / (float)SEGS;
+                float w = eval_wt_vis(tbl_a, z, u);
+                int sx, sy;
+                proj_wt(u, z, w * 22.0f, sx, sy);
+                if (i > 0) g.line(px, py, sx, sy, sc);
+                px = sx; py = sy;
+            }
+        }
+
+        /* VIOLET (D = SUB): Clean -1 octave sub-oscillator sine ribbon beneath the front floor */
+        {
+            const int sub_y = 236;
+            const uint16_t sub_col = (sub_amt > 0.02f) ? col::ENC_CORAL : col::GRID;
+            const float sub_h = 1.5f + sub_amt * 11.5f;
+            const float sub_ph = (float)now_ms * 0.0014f;
+            int px = 18, py = sub_y;
+            for (int i = 0; i <= 56; i++) {
+                float u = (float)i / 56.0f;
+                int sx = 18 + (i * 204) / 56;
+                int sy = sub_y - (int)(sinf(u * dsp::TWO_PI * 2.0f + sub_ph) * sub_h);
+                if (i > 0) {
+                    if (sub_amt > 0.25f) g.line_thick(px, py, sx, sy, sub_col);
+                    else                 g.line(px, py, sx, sy, sub_col);
+                }
+                px = sx; py = sy;
+            }
+        }
+
+        /* PINK (C = DET): Stereo unison detuned ghost ribbon shadowing the active morph slice! */
+        if (det_amt > 0.02f) {
+            const float det_dx = 2.0f + det_amt * 11.0f;
+            const float det_dy = 1.0f + det_amt * 6.0f;
+            for (int side = -1; side <= 1; side += 2) {
+                int px = 0, py = 0;
+                for (int i = 0; i <= SEGS; i++) {
+                    float u = (float)i / (float)SEGS;
+                    float w = eval_wt_vis(tbl_a, pos_live, u + (float)side * det_amt * 0.045f);
+                    int sx, sy;
+                    proj_wt(u, pos_live, w * 26.0f, sx, sy);
+                    sx += (int)((float)side * det_dx);
+                    sy += (int)((float)side * det_dy * 0.5f);
+                    if (i > 0) g.line(px, py, sx, sy, col::ENC_WHITE);
+                    px = sx; py = sy;
+                }
+            }
+        }
+
+        /* ORANGE (B = POS): Active slice baseline rail + glowing left/right position markers! */
+        int alx, aly, arx, ary;
+        proj_wt(0.0f, pos_live, 0.0f, alx, aly);
+        proj_wt(1.0f, pos_live, 0.0f, arx, ary);
+        g.line(alx, aly, arx, ary, col::ENC_MINT);
+        g.fill_circle(alx, aly, 3, col::ENC_MINT);
+        g.fill_circle(arx, ary, 3, col::ENC_MINT);
+        /* Show static knob position marker if LFO/ModEnv is actively sweeping away from knob */
+        if (fabsf(pos_live - pos_knob) > 0.03f) {
+            int klx, kly;
+            proj_wt(0.0f, pos_knob, 0.0f, klx, kly);
+            g.circle(klx, kly, 3, col::ENC_MINT);
+        }
+
+        /* CYAN (A = TBL): Hero active stock wavetable waveform floating on the selected morph slice! */
+        {
+            int px = 0, py = 0;
+            for (int i = 0; i <= 56; i++) {
+                float u = (float)i / 56.0f;
+                float w = eval_wt_vis(tbl_a, pos_live, u);
+                int sx, sy;
+                proj_wt(u, pos_live, w * 28.0f, sx, sy);
+                if (i > 0) {
+                    if (retro) g.line_glow(px, py, sx, sy, col::ENC_BLUE, col::ENC_BLUE);
+                    else       g.line_thick(px, py, sx, sy, col::ENC_BLUE);
+                }
+                px = sx; py = sy;
+            }
+        }
+
+        b0[0] = (char)('0' + (n1 / 10)); b0[1] = (char)('0' + (n1 % 10)); b0[2] = '\0';
+        Canvas::fmt_pct(pos_knob, b1, sizeof(b1));
+        Canvas::fmt_pct(det_amt,  b2, sizeof(b2));
+        Canvas::fmt_pct(sub_amt,  b3, sizeof(b3));
+        g.draw_knob_min(0, "TBL", b0, col::ENC_BLUE);
+        g.draw_knob_min(1, "POS", b1, col::ENC_MINT);
+        g.draw_knob_min(2, "DET", b2, col::ENC_WHITE);
+        g.draw_knob_min(3, "SUB", b3, col::ENC_CORAL);
 
     } else {
         /* Melodic Sampler or Drum Slicer — strict color map:
@@ -557,6 +710,104 @@ static void draw_view_layers(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         g.draw_knob_min(1, "DAMP", b1, col::ENC_MINT);
         g.draw_knob_min(2, "BODY", b2, col::ENC_WHITE);
         g.draw_knob_min(3, "TONE", b3, col::ENC_CORAL);
+        return;
+    }
+    if (app.patch.engine == ENGINE_WAVETABLE) {
+        /* Dedicated Dual-Table Morph & Phase-Warp Scope for Stock Wavetables!
+         * Strict Color Map: CYAN(A)=TBL B, ORANGE(B)=POS B, PINK(C)=MIX (A<->B), VIOLET(D)=WARP (FN+D=OCT) */
+        draw_minimal_header(g, app, "WT MORPH", now_ms);
+        const bool retro = (app.settings.ui_style == STYLE_RETRO);
+        const int wt_n   = WavetableBank::num_tables();
+        const int tbl_a  = ((int)app.patch.wt_p.table_a < wt_n) ? (int)app.patch.wt_p.table_a : 0;
+        const int tbl_b  = ((int)app.patch.wt_p.table_b < wt_n) ? (int)app.patch.wt_p.table_b : 0;
+        const float pos_a = dsp::clampf(app.patch.wt_p.pos_a, 0.0f, 1.0f);
+        const float pos_b = dsp::clampf(app.patch.wt_p.pos_b, 0.0f, 1.0f);
+        const float mix   = dsp::clampf(app.patch.wt_p.blend, 0.0f, 1.0f);
+        const float warp  = dsp::clampf(app.patch.wt_p.warp,  0.0f, 1.0f);
+        const float wk    = 0.5f - warp * 0.42f;
+        const float inv_wk   = 0.5f / wk;
+        const float inv_1mwk = 0.5f / (1.0f - wk);
+
+        /* Top A / B Wavetable Labels */
+        g.text(12, 30, WavetableBank::table_name(tbl_a), (mix < 0.85f) ? col::ENC_BLUE : col::DIM, 1);
+        g.text_right(228, 30, WavetableBank::table_name(tbl_b), (mix > 0.05f) ? col::ENC_MINT : col::DIM, 1);
+
+        const int ox = 16, ow = 208;
+        const int ya = 74, ym = 148, yb = 220;
+
+        /* Top reference wave: Table A (CYAN) */
+        g.hline(ox, ya, ow, col::GRID);
+        {
+            uint16_t ca = (mix < 0.80f) ? col::ENC_BLUE : col::DIM;
+            int px = ox, py = ya;
+            for (int i = 0; i <= 52; i++) {
+                float u = (float)i / 52.0f;
+                float w = WavetableBank::sample_bilinear(tbl_a, pos_a, u);
+                int sx = ox + (i * ow) / 52;
+                int sy = ya - (int)(w * 20.0f);
+                if (i > 0) g.line(px, py, sx, sy, ca);
+                px = sx; py = sy;
+            }
+        }
+
+        /* Bottom reference wave: Table B (ORANGE) */
+        g.hline(ox, yb, ow, col::GRID);
+        {
+            uint16_t cb = (mix > 0.05f) ? col::ENC_MINT : col::DIM;
+            int px = ox, py = yb;
+            for (int i = 0; i <= 52; i++) {
+                float u = (float)i / 52.0f;
+                float w = WavetableBank::sample_bilinear(tbl_b, pos_b, u);
+                int sx = ox + (i * ow) / 52;
+                int sy = yb - (int)(w * 20.0f);
+                if (i > 0) g.line(px, py, sx, sy, cb);
+                px = sx; py = sy;
+            }
+        }
+
+        /* Center Hero Morphed + Phase-Warped Output Wave (PINK = C:MIX, VIOLET = D:WARP cursor) */
+        g.hline(ox, ym, ow, col::GRID);
+        /* VIOLET (D = WARP): Vertical phase-bend inflection marker gliding left as WARP rises */
+        int wx = ox + (int)(wk * (float)ow);
+        g.vline(wx, ym - 40, 81, (warp > 0.02f) ? col::ENC_CORAL : col::GRID);
+        g.fill_circle(wx, ym, 3, (warp > 0.02f) ? col::ENC_CORAL : col::DIM);
+
+        /* Left-side vertical MIX bridge bar linking Table A (top) <-> Table B (bottom) */
+        int mix_y = ya + (int)(mix * (float)(yb - ya));
+        g.vline(8, ya, yb - ya, col::GRID);
+        g.fill_circle(8, mix_y, 3, col::ENC_WHITE);
+
+        {
+            int px = ox, py = ym;
+            for (int i = 0; i <= 68; i++) {
+                float u = (float)i / 68.0f;
+                float ph = (warp > 0.005f)
+                         ? ((u < wk) ? (u * inv_wk) : (0.5f + (u - wk) * inv_1mwk))
+                         : u;
+                float wa = WavetableBank::sample_bilinear(tbl_a, pos_a, ph);
+                float wb = WavetableBank::sample_bilinear(tbl_b, pos_b, ph);
+                float wm = wa * (1.0f - mix) + wb * mix;
+                int sx = ox + (i * ow) / 68;
+                int sy = ym - (int)(wm * 36.0f);
+                if (i > 0) {
+                    if (retro) g.line_glow(px, py, sx, sy, col::ENC_WHITE, col::ENC_WHITE);
+                    else       g.line_thick(px, py, sx, sy, col::ENC_WHITE);
+                }
+                px = sx; py = sy;
+            }
+        }
+
+        char b0[10], b1[10], b2[10], b3[10];
+        int nb = tbl_b + 1;
+        b0[0] = (char)('0' + (nb / 10)); b0[1] = (char)('0' + (nb % 10)); b0[2] = '\0';
+        Canvas::fmt_pct(pos_b, b1, sizeof(b1));
+        Canvas::fmt_pct(mix,   b2, sizeof(b2));
+        if (app.fn_held) Canvas::fmt_signed(app.patch.wt_p.octave, b3, sizeof(b3));
+        else             Canvas::fmt_pct(warp, b3, sizeof(b3));
+        g.draw_knob_min(0, "TBL B", b0, col::ENC_BLUE);
+        g.draw_knob_min(1, "POS B", b1, col::ENC_MINT);
+        g.draw_knob_min(2, "MIX",   b2, col::ENC_WHITE);
+        g.draw_knob_min(3, app.fn_held ? "OCT" : "WARP", b3, col::ENC_CORAL);
         return;
     }
 
@@ -2263,7 +2514,8 @@ static void draw_view_mem(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) {
             uint16_t nc = is_sel ? col::TEXT : (pm.occupied ? col::MUTED : col::GRID);
             g.text(30, y, pm.occupied ? pm.name : "[EMPTY]", nc, 1);
             if (pm.occupied) {
-                g.text_right(228, y, ENG_SHORT[pm.engine], is_sel ? col::ENC_BLUE : col::DIM, 1);
+                const char* et = (pm.engine < ENGINE_COUNT) ? ENG_SHORT[pm.engine] : "SYNTH";
+                g.text_right(228, y, et, is_sel ? col::ENC_BLUE : col::DIM, 1);
             }
         }
         if (app.mem_status_str[0]) {
