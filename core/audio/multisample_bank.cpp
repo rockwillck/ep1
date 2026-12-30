@@ -25,9 +25,12 @@ int              MultisampleBank::builtin_vel_layers_[MS_BUILTIN_INSTS];
 uint32_t         MultisampleBank::builtin_pool_off_[MS_BUILTIN_INSTS];
 bool             MultisampleBank::builtin_built_[MS_BUILTIN_INSTS];
 MultiZone        MultisampleBank::active_zones_[MS_MAX_ZONES];
+elz_sd_ms_file_t MultisampleBank::active_zone_files_[MS_MAX_ZONES];
 int              MultisampleBank::active_zone_cnt_   = 0;
 int              MultisampleBank::active_vel_layers_ = 3;
+MultiStreamSlot  MultisampleBank::streams_[MS_MAX_STREAMS];
 MultiZone        MultisampleBank::ram_draft_zones_[MS_MAX_ZONES];
+elz_sd_ms_file_t MultisampleBank::ram_draft_files_[MS_MAX_ZONES];
 int              MultisampleBank::ram_draft_cnt_        = 0;
 int              MultisampleBank::ram_draft_vel_layers_ = 1;
 uint32_t         MultisampleBank::draft_pool_start_     = 0u;
@@ -266,19 +269,22 @@ void MultisampleBank::ensure_builtin_built(int idx) {
                 }
                 MultiZone& z = builtin_zones_[0][zc++];
                 z = MultiZone{};
-                z.pool_offset  = cursor;
-                z.length       = zlen;
-                z.loop_start   = 15000u;
-                z.loop_end     = 34000u;
-                z.sr_ratio     = 1.0f;
-                z.gain         = 1.0f;
-                z.root_note    = ROOTS[ki];
-                z.lo_key       = LO_KEYS[ki];
-                z.hi_key       = HI_KEYS[ki];
-                z.lo_vel       = VLO[vl];
-                z.hi_vel       = VHI[vl];
-                z.vel_layer    = (uint8_t)vl;
-                z.loop_enabled = 0u;
+                z.pool_offset   = cursor;
+                z.length        = zlen;
+                z.prebuf_frames = zlen;
+                z.loop_start    = 15000u;
+                z.loop_end      = 34000u;
+                z.sr_ratio      = 1.0f;
+                z.gain          = 1.0f;
+                z.channels      = 1u;
+                z.root_note     = ROOTS[ki];
+                z.lo_key        = LO_KEYS[ki];
+                z.hi_key        = HI_KEYS[ki];
+                z.lo_vel        = VLO[vl];
+                z.hi_vel        = VHI[vl];
+                z.vel_layer     = (uint8_t)vl;
+                z.loop_enabled  = 0u;
+                z.is_streaming  = 0u;
                 cursor += zlen;
             }
         }
@@ -334,19 +340,22 @@ void MultisampleBank::ensure_builtin_built(int idx) {
                 apply_seamless_loop(dst, zlen, 9600u, 30400u);
                 MultiZone& z = builtin_zones_[1][zc++];
                 z = MultiZone{};
-                z.pool_offset  = cursor;
-                z.length       = zlen;
-                z.loop_start   = 9600u;
-                z.loop_end     = 30400u;
-                z.sr_ratio     = 1.0f;
-                z.gain         = 1.0f;
-                z.root_note    = ROOTS[ki];
-                z.lo_key       = LO_KEYS[ki];
-                z.hi_key       = HI_KEYS[ki];
-                z.lo_vel       = VLO[vl];
-                z.hi_vel       = VHI[vl];
-                z.vel_layer    = (uint8_t)vl;
-                z.loop_enabled = 1u;
+                z.pool_offset   = cursor;
+                z.length        = zlen;
+                z.prebuf_frames = zlen;
+                z.loop_start    = 9600u;
+                z.loop_end      = 30400u;
+                z.sr_ratio      = 1.0f;
+                z.gain          = 1.0f;
+                z.channels      = 1u;
+                z.root_note     = ROOTS[ki];
+                z.lo_key        = LO_KEYS[ki];
+                z.hi_key        = HI_KEYS[ki];
+                z.lo_vel        = VLO[vl];
+                z.hi_vel        = VHI[vl];
+                z.vel_layer     = (uint8_t)vl;
+                z.loop_enabled  = 1u;
+                z.is_streaming  = 0u;
                 cursor += zlen;
             }
         }
@@ -394,19 +403,22 @@ void MultisampleBank::ensure_builtin_built(int idx) {
                 }
                 MultiZone& z = builtin_zones_[2][zc++];
                 z = MultiZone{};
-                z.pool_offset  = cursor;
-                z.length       = zlen;
-                z.loop_start   = 15000u;
-                z.loop_end     = 34000u;
-                z.sr_ratio     = 1.0f;
-                z.gain         = 1.0f;
-                z.root_note    = ROOTS[ki];
-                z.lo_key       = LO_KEYS[ki];
-                z.hi_key       = HI_KEYS[ki];
-                z.lo_vel       = VLO[vl];
-                z.hi_vel       = VHI[vl];
-                z.vel_layer    = (uint8_t)vl;
-                z.loop_enabled = 0u;
+                z.pool_offset   = cursor;
+                z.length        = zlen;
+                z.prebuf_frames = zlen;
+                z.loop_start    = 15000u;
+                z.loop_end      = 34000u;
+                z.sr_ratio      = 1.0f;
+                z.gain          = 1.0f;
+                z.channels      = 1u;
+                z.root_note     = ROOTS[ki];
+                z.lo_key        = LO_KEYS[ki];
+                z.hi_key        = HI_KEYS[ki];
+                z.lo_vel        = VLO[vl];
+                z.hi_vel        = VHI[vl];
+                z.vel_layer     = (uint8_t)vl;
+                z.loop_enabled  = 0u;
+                z.is_streaming  = 0u;
                 cursor += zlen;
             }
         }
@@ -455,6 +467,9 @@ void MultisampleBank::init(int16_t* pool, uint32_t pool_cap) {
     sd_saved_cnt_          = 0;
     sd_has_draft_          = false;
     memset(&sd_draft_entry_, 0, sizeof(sd_draft_entry_));
+    memset(active_zone_files_, 0, sizeof(active_zone_files_));
+    memset(ram_draft_files_, 0, sizeof(ram_draft_files_));
+    reset_all_streams();
     active_inst_           = -1;
     active_zone_cnt_       = 0;
     active_vel_layers_     = 3;
@@ -532,92 +547,201 @@ uint32_t MultisampleBank::pool_used_pct() {
     return (pct > 100u) ? 100u : pct;
 }
 
-/* Decode any PCM 16/24/32 or IEEE Float 32 WAV (mono/stereo) directly into DDR2 int16 pool! */
-static bool decode_wav_into_pool(const uint8_t* wav, uint32_t wav_sz,
-                                 int16_t* dst, uint32_t max_samps,
-                                 uint32_t& out_len, float& out_sr_ratio,
-                                 uint32_t& out_loop_s, uint32_t& out_loop_e, bool& out_has_loop) {
-    out_len = 0u; out_sr_ratio = 1.0f; out_loop_s = 0u; out_loop_e = 0u; out_has_loop = false;
-    if (!wav || wav_sz < 44u) return false;
-    if (wav[0] != 'R' || wav[1] != 'I' || wav[2] != 'F' || wav[3] != 'F') return false;
-    if (wav[8] != 'W' || wav[9] != 'A' || wav[10] != 'V' || wav[11] != 'E') return false;
+/* Decode raw PCM 16/24/32 or IEEE Float 32 frames into int16_t (preserving native stereo when src_ch==2!).
+ * Supports dst_ch == 1 (mono), dst_ch == 2 with src_ch == 2 (interleaved L/R), or dst_ch == 2 with src_ch == 1 (mono->stereo dup). */
+static void decode_pcm_frames_to_i16(const uint8_t* raw, uint32_t frames,
+                                     uint16_t afmt, uint8_t bps, uint8_t src_ch,
+                                     int16_t* dst, uint8_t dst_ch) {
+    const uint32_t bps_b  = (uint32_t)(bps >> 3);
+    const uint32_t stride = (uint32_t)src_ch * bps_b;
+
+    auto decode_one = [&](const uint8_t* cp) -> int16_t {
+        if (afmt == 1u && bps == 16u) {
+            return (int16_t)rd16_le(cp);
+        }
+        float v = 0.0f;
+        if (afmt == 3u && bps == 32u) {
+            uint32_t u = rd32_le(cp);
+            memcpy(&v, &u, sizeof(float));
+            if (!(v >= -10.0f && v <= 10.0f)) v = 0.0f;
+        } else if (afmt == 1u && bps == 24u) {
+            int32_t s = ((int32_t)cp[0] << 8) | ((int32_t)cp[1] << 16) | ((int32_t)cp[2] << 24);
+            v = (float)(s >> 8) * (1.0f / 8388608.0f);
+        } else {
+            v = (float)((int32_t)rd32_le(cp)) * (1.0f / 2147483648.0f);
+        }
+        if (v >  0.999f) v =  0.999f;
+        if (v < -0.999f) v = -0.999f;
+        return (int16_t)(v * 32760.0f);
+    };
+
+    if (dst_ch == 2u) {
+        if (src_ch == 2u) {
+            if (afmt == 1u && bps == 16u) {
+                /* Fast path: 16-bit interleaved stereo copies straight with zero float math! */
+                memcpy(dst, raw, (size_t)frames * 4u);
+                return;
+            }
+            for (uint32_t i = 0u; i < frames; i++) {
+                const uint8_t* p = raw + i * stride;
+                dst[i * 2u]      = decode_one(p);
+                dst[i * 2u + 1u] = decode_one(p + bps_b);
+            }
+        } else {
+            for (uint32_t i = 0u; i < frames; i++) {
+                int16_t s = decode_one(raw + i * stride);
+                dst[i * 2u]      = s;
+                dst[i * 2u + 1u] = s;
+            }
+        }
+    } else {
+        if (src_ch == 1u && afmt == 1u && bps == 16u) {
+            memcpy(dst, raw, (size_t)frames * 2u);
+            return;
+        }
+        for (uint32_t i = 0u; i < frames; i++) {
+            const uint8_t* p = raw + i * stride;
+            if (src_ch == 1u) {
+                dst[i] = decode_one(p);
+            } else {
+                int32_t s = ((int32_t)decode_one(p) + (int32_t)decode_one(p + bps_b)) >> 1;
+                dst[i] = (int16_t)s;
+            }
+        }
+    }
+}
+
+/* Fast Direct-from-SD WAV Header Probe + Zero-Latency Attack Pre-Buffer Loader:
+ * Reads ONLY the WAV header (~4 KB) + first MS_PREBUF_FRAMES (~250 ms) into pool_!
+ * Short zones (<= MS_PREBUF_FRAMES) stay 100% RAM-resident; longer zones stream seamlessly from SD! */
+static bool probe_and_prebuf_sd_wav(const elz_sd_ms_file_t& file,
+                                    uint8_t* scratch_buf, uint32_t scratch_cap,
+                                    int16_t* dst, uint32_t max_i16,
+                                    uint32_t& out_total_frames, uint32_t& out_prebuf_frames,
+                                    uint32_t& out_data_byte_off,
+                                    uint16_t& out_afmt, uint8_t& out_bps, uint8_t& out_ch,
+                                    float& out_sr_ratio,
+                                    uint32_t& out_loop_s, uint32_t& out_loop_e, bool& out_has_loop,
+                                    bool& out_is_streaming) {
+    out_total_frames = 0u; out_prebuf_frames = 0u; out_data_byte_off = 0u;
+    out_afmt = 0u; out_bps = 0u; out_ch = 1u; out_sr_ratio = 1.0f;
+    out_loop_s = 0u; out_loop_e = 0u; out_has_loop = false; out_is_streaming = false;
+    if (!scratch_buf || scratch_cap < 8192u || !dst || file.file_size < 44u) return false;
+
+    /* 1. Read initial 4 KB header chunk (covers standard RIFF + fmt + smpl + data headers in 1 SD read!) */
+    uint32_t hdr_read = 0u;
+    uint32_t hdr_req  = (file.file_size < 4096u) ? file.file_size : 4096u;
+    if (elz_sd_read_multisample_chunk(&file, 0u, scratch_buf, hdr_req, &hdr_read) != 0 || hdr_read < 44u) return false;
+    if (scratch_buf[0] != 'R' || scratch_buf[1] != 'I' || scratch_buf[2] != 'F' || scratch_buf[3] != 'F') return false;
+    if (scratch_buf[8] != 'W' || scratch_buf[9] != 'A' || scratch_buf[10] != 'V' || scratch_buf[11] != 'E') return false;
 
     uint16_t afmt = 0u, ch = 0u, bps = 0u;
     uint32_t sr = 48000u;
-    const uint8_t* data_ptr = nullptr;
-    uint32_t data_bytes = 0u;
+    uint32_t data_off = 0u, data_bytes = 0u;
 
     uint32_t pos = 12u;
-    while (pos + 8u <= wav_sz) {
-        const uint8_t* cid = wav + pos;
-        uint32_t csz = rd32_le(wav + pos + 4u);
+    for (int iter = 0; iter < 32 && pos + 8u <= file.file_size; iter++) {
+        uint8_t chdr[8];
+        if (pos + 8u <= hdr_read) {
+            memcpy(chdr, scratch_buf + pos, 8u);
+        } else {
+            uint32_t got = 0u;
+            if (elz_sd_read_multisample_chunk(&file, pos, chdr, 8u, &got) != 0 || got < 8u) break;
+        }
+        uint32_t csz     = rd32_le(chdr + 4u);
         uint32_t pay_off = pos + 8u;
-        uint32_t avail = (pay_off <= wav_sz) ? (wav_sz - pay_off) : 0u;
+        uint32_t avail   = (pay_off <= file.file_size) ? (file.file_size - pay_off) : 0u;
         if (csz < avail) avail = csz;
-        const uint8_t* pay = wav + pay_off;
 
-        if (cid[0] == 'f' && cid[1] == 'm' && cid[2] == 't' && cid[3] == ' ' && avail >= 16u) {
-            afmt = rd16_le(pay + 0u);
-            ch   = rd16_le(pay + 2u);
-            sr   = rd32_le(pay + 4u);
-            bps  = rd16_le(pay + 14u);
-            if (afmt == 0xFFFEu && avail >= 40u) afmt = rd16_le(pay + 24u);
-        } else if (cid[0] == 's' && cid[1] == 'm' && cid[2] == 'p' && cid[3] == 'l' && avail >= 60u) {
-            uint32_t nloops = rd32_le(pay + 28u);
-            if (nloops >= 1u) {
-                uint32_t ls = rd32_le(pay + 44u);
-                uint32_t le = rd32_le(pay + 48u);
-                if (le > ls + 32u) { out_loop_s = ls; out_loop_e = le; out_has_loop = true; }
+        if (chdr[0] == 'f' && chdr[1] == 'm' && chdr[2] == 't' && chdr[3] == ' ' && avail >= 16u) {
+            uint8_t fbuf[64];
+            uint32_t fneed = (avail > 64u) ? 64u : avail;
+            if (pay_off + fneed <= hdr_read) {
+                memcpy(fbuf, scratch_buf + pay_off, fneed);
+            } else {
+                uint32_t got = 0u;
+                if (elz_sd_read_multisample_chunk(&file, pay_off, fbuf, fneed, &got) != 0 || got < 16u) break;
+                fneed = got;
             }
-        } else if (cid[0] == 'd' && cid[1] == 'a' && cid[2] == 't' && cid[3] == 'a') {
-            data_ptr = pay; data_bytes = avail;
+            afmt = rd16_le(fbuf + 0u);
+            ch   = rd16_le(fbuf + 2u);
+            sr   = rd32_le(fbuf + 4u);
+            bps  = rd16_le(fbuf + 14u);
+            if (afmt == 0xFFFEu && fneed >= 40u) afmt = rd16_le(fbuf + 24u);
+        } else if (chdr[0] == 's' && chdr[1] == 'm' && chdr[2] == 'p' && chdr[3] == 'l' && avail >= 60u) {
+            uint8_t sbuf[68];
+            uint32_t sneed = (avail > 68u) ? 68u : avail;
+            if (pay_off + sneed <= hdr_read) {
+                memcpy(sbuf, scratch_buf + pay_off, sneed);
+            } else {
+                uint32_t got = 0u;
+                if (elz_sd_read_multisample_chunk(&file, pay_off, sbuf, sneed, &got) != 0 || got < 60u) sneed = 0u;
+            }
+            if (sneed >= 60u) {
+                uint32_t nloops = rd32_le(sbuf + 28u);
+                if (nloops >= 1u) {
+                    uint32_t ls = rd32_le(sbuf + 44u);
+                    uint32_t le = rd32_le(sbuf + 48u);
+                    if (le > ls + 32u) { out_loop_s = ls; out_loop_e = le; out_has_loop = true; }
+                }
+            }
+        } else if (chdr[0] == 'd' && chdr[1] == 'a' && chdr[2] == 't' && chdr[3] == 'a') {
+            data_off   = pay_off;
+            data_bytes = avail;
         }
         uint32_t step = 8u + csz + (csz & 1u);
         if (step < 8u || pos + step <= pos) break;
         pos += step;
     }
 
-    if (!data_ptr || data_bytes < 16u || ch < 1u || ch > 2u) return false;
+    if (data_off == 0u || data_bytes < 16u || ch < 1u || ch > 2u) return false;
     if (!((afmt == 3u && bps == 32u) || (afmt == 1u && (bps == 16u || bps == 24u || bps == 32u)))) return false;
     if (sr < 8000u || sr > 192000u) sr = 48000u;
 
-    uint32_t bps_b = (uint32_t)(bps >> 3);
-    uint32_t stride = (uint32_t)ch * bps_b;
-    uint32_t total = data_bytes / stride;
+    const uint32_t bps_b  = (uint32_t)(bps >> 3);
+    const uint32_t stride = (uint32_t)ch * bps_b;
+    const uint32_t total  = data_bytes / stride;
     if (total < 16u) return false;
-    if (total > max_samps) total = max_samps;
 
-    for (uint32_t i = 0u; i < total; i++) {
-        const uint8_t* p = data_ptr + i * stride;
-        float sum = 0.0f;
-        for (uint16_t c = 0u; c < ch; c++) {
-            const uint8_t* cp = p + (uint32_t)c * bps_b;
-            float v = 0.0f;
-            if (afmt == 3u && bps == 32u) {
-                uint32_t u = rd32_le(cp);
-                memcpy(&v, &u, sizeof(float));
-                if (!(v >= -10.0f && v <= 10.0f)) v = 0.0f;
-            } else if (afmt == 1u && bps == 16u) {
-                v = (float)((int16_t)rd16_le(cp)) * (1.0f / 32768.0f);
-            } else if (afmt == 1u && bps == 24u) {
-                int32_t s = ((int32_t)cp[0] << 8) | ((int32_t)cp[1] << 16) | ((int32_t)cp[2] << 24);
-                v = (float)(s >> 8) * (1.0f / 8388608.0f);
-            } else {
-                v = (float)((int32_t)rd32_le(cp)) * (1.0f / 2147483648.0f);
-            }
-            sum += v;
+    /* 2. Decode ONLY the zero-latency attack pre-buffer (up to MS_PREBUF_FRAMES = 250 ms) into pool_! */
+    uint32_t max_frames_fit = max_i16 / (uint32_t)ch;
+    if (max_frames_fit < 16u) return false;
+    uint32_t prebuf = (total <= MS_PREBUF_FRAMES) ? total : MS_PREBUF_FRAMES;
+    if (prebuf > max_frames_fit) prebuf = max_frames_fit;
+
+    uint32_t done_frames  = 0u;
+    const uint32_t max_chunk_frames = (scratch_cap / stride);
+    if (max_chunk_frames < 16u) return false;
+
+    while (done_frames < prebuf) {
+        uint32_t batch = prebuf - done_frames;
+        if (batch > max_chunk_frames) batch = max_chunk_frames;
+        uint32_t want_b = batch * stride;
+        uint32_t got_b  = 0u;
+        if (elz_sd_read_multisample_chunk(&file, data_off + done_frames * stride,
+                                          scratch_buf, want_b, &got_b) != 0 || got_b < stride) {
+            break;
         }
-        if (ch > 1u) sum *= 0.5f;
-        if (sum >  0.999f) sum =  0.999f;
-        if (sum < -0.999f) sum = -0.999f;
-        dst[i] = (int16_t)(sum * 32760.0f);
+        uint32_t got_f = got_b / stride;
+        if (got_f > batch) got_f = batch;
+        decode_pcm_frames_to_i16(scratch_buf, got_f, afmt, (uint8_t)bps, (uint8_t)ch,
+                                 dst + done_frames * (uint32_t)ch, (uint8_t)ch);
+        done_frames += got_f;
+        if (got_b < want_b) break;
     }
+    if (done_frames < 16u) return false;
 
     if (out_has_loop && (out_loop_e >= total || out_loop_e <= out_loop_s + 32u)) {
         out_has_loop = false;
     }
-    out_len      = total;
-    out_sr_ratio = (float)sr * dsp::INV_SR;
+    out_total_frames  = total;
+    out_prebuf_frames = done_frames;
+    out_data_byte_off = data_off;
+    out_afmt          = afmt;
+    out_bps           = (uint8_t)bps;
+    out_ch            = (uint8_t)ch;
+    out_sr_ratio      = (float)sr * dsp::INV_SR;
+    out_is_streaming  = (done_frames < total);
     return true;
 }
 
@@ -801,7 +925,8 @@ bool MultisampleBank::load_sd_entry(const elz_sd_ms_inst_t& entry, uint8_t* scra
         if (s_files[i].is_sfz) { sfz_idx = i; break; }
     }
 
-    static MultiZone s_staged[MS_MAX_ZONES];
+    static MultiZone        s_staged[MS_MAX_ZONES];
+    static elz_sd_ms_file_t s_staged_files[MS_MAX_ZONES];
     int zc = 0;
     uint32_t cursor = builtin_end_;
     const uint32_t max_user_end = (has_ram_draft_ && draft_pool_start_ > builtin_end_ + 48000u)
@@ -809,7 +934,7 @@ bool MultisampleBank::load_sd_entry(const elz_sd_ms_inst_t& entry, uint8_t* scra
     int max_vl = 1;
 
     if (sfz_idx >= 0) {
-        /* Mode A: SFZ Instrument (<group>/<region> exact key + velocity layers!) */
+        /* Mode A: SFZ Instrument (<group>/<region> exact key + velocity layers, fast attack pre-buffer + SD streaming!) */
         uint32_t sfz_sz = 0u;
         uint32_t sfz_cap = (scratch_cap > 131072u) ? 131072u : scratch_cap;
         if (elz_sd_read_multisample_file(&s_files[sfz_idx], scratch_buf, sfz_cap - 1u, &sfz_sz) == 0 && sfz_sz > 8u) {
@@ -823,35 +948,44 @@ bool MultisampleBank::load_sd_entry(const elz_sd_ms_inst_t& entry, uint8_t* scra
                     if (!s_files[j].is_sfz && ci_eq(s_files[j].filename, s_regs[r].sample)) { wi = j; break; }
                 }
                 if (wi < 0) continue;
-                uint32_t wsz = 0u;
-                if (elz_sd_read_multisample_file(&s_files[wi], scratch_buf, scratch_cap, &wsz) != 0) continue;
-                uint32_t slen = 0u, ls = 0u, le = 0u;
-                float srr = 1.0f; bool has_lp = false;
-                if (!decode_wav_into_pool(scratch_buf, wsz, pool_ + cursor, max_user_end - cursor,
-                                          slen, srr, ls, le, has_lp)) continue;
+                uint32_t slen = 0u, prebuf = 0u, doff = 0u, ls = 0u, le = 0u;
+                uint16_t afmt = 0u; uint8_t bps = 16u, ch = 1u;
+                float srr = 1.0f; bool has_lp = false, is_strm = false;
+                if (!probe_and_prebuf_sd_wav(s_files[wi], scratch_buf, scratch_cap,
+                                             pool_ + cursor, max_user_end - cursor,
+                                             slen, prebuf, doff, afmt, bps, ch,
+                                             srr, ls, le, has_lp, is_strm)) continue;
 
-                MultiZone& z = s_staged[zc++];
+                MultiZone& z = s_staged[zc];
+                s_staged_files[zc] = s_files[wi];
+                zc++;
                 z = MultiZone{};
-                z.pool_offset  = cursor;
-                z.length       = slen;
-                z.loop_start   = (s_regs[r].loop_end > s_regs[r].loop_start + 32u) ? s_regs[r].loop_start : ls;
-                z.loop_end     = (s_regs[r].loop_end > s_regs[r].loop_start + 32u) ? s_regs[r].loop_end   : le;
-                z.sr_ratio     = srr;
-                z.gain         = s_regs[r].gain;
-                z.tune_semi    = s_regs[r].tune_semi;
-                z.root_note    = (uint8_t)s_regs[r].root_note;
-                z.lo_key       = (uint8_t)s_regs[r].lo_key;
-                z.hi_key       = (uint8_t)s_regs[r].hi_key;
-                z.lo_vel       = (uint8_t)s_regs[r].lo_vel;
-                z.hi_vel       = (uint8_t)s_regs[r].hi_vel;
-                z.loop_enabled = (s_regs[r].loop_mode == 1) ? 1u : ((s_regs[r].loop_mode == 0) ? 0u : (has_lp ? 1u : 0u));
+                z.pool_offset      = cursor;
+                z.length           = slen;
+                z.prebuf_frames    = prebuf;
+                z.data_byte_offset = doff;
+                z.src_afmt         = afmt;
+                z.src_bps          = bps;
+                z.channels         = ch;
+                z.is_streaming     = is_strm ? 1u : 0u;
+                z.loop_start       = (s_regs[r].loop_end > s_regs[r].loop_start + 32u) ? s_regs[r].loop_start : ls;
+                z.loop_end         = (s_regs[r].loop_end > s_regs[r].loop_start + 32u) ? s_regs[r].loop_end   : le;
+                z.sr_ratio         = srr;
+                z.gain             = s_regs[r].gain;
+                z.tune_semi        = s_regs[r].tune_semi;
+                z.root_note        = (uint8_t)s_regs[r].root_note;
+                z.lo_key           = (uint8_t)s_regs[r].lo_key;
+                z.hi_key           = (uint8_t)s_regs[r].hi_key;
+                z.lo_vel           = (uint8_t)s_regs[r].lo_vel;
+                z.hi_vel           = (uint8_t)s_regs[r].hi_vel;
+                z.loop_enabled     = (s_regs[r].loop_mode == 1) ? 1u : ((s_regs[r].loop_mode == 0) ? 0u : (has_lp ? 1u : 0u));
                 /* Derive velocity layer index 0..3 cleanly from lo_vel/hi_vel for UI display */
                 if      (z.lo_vel == 0u)   z.vel_layer = 0u;
                 else if (z.lo_vel <= 60u)  z.vel_layer = 1u;
                 else if (z.lo_vel <= 104u) z.vel_layer = 2u;
                 else                       z.vel_layer = 3u;
                 if ((int)z.vel_layer + 1 > max_vl) max_vl = (int)z.vel_layer + 1;
-                cursor += slen;
+                cursor += prebuf * (uint32_t)ch;
             }
         }
     }
@@ -899,42 +1033,54 @@ bool MultisampleBank::load_sd_entry(const elz_sd_ms_inst_t& entry, uint8_t* scra
             }
             if (nv > max_vl) max_vl = nv;
             for (int vi = 0; vi < nv && zc < MS_MAX_ZONES && cursor + 64u < max_user_end; vi++) {
-                uint32_t wsz = 0u;
-                if (elz_sd_read_multisample_file(&s_files[v_indices[vi]], scratch_buf, scratch_cap, &wsz) != 0) continue;
-                uint32_t slen = 0u, ls = 0u, le = 0u;
-                float srr = 1.0f; bool has_lp = false;
-                if (!decode_wav_into_pool(scratch_buf, wsz, pool_ + cursor, max_user_end - cursor,
-                                          slen, srr, ls, le, has_lp)) continue;
+                uint32_t slen = 0u, prebuf = 0u, doff = 0u, ls = 0u, le = 0u;
+                uint16_t afmt = 0u; uint8_t bps = 16u, ch = 1u;
+                float srr = 1.0f; bool has_lp = false, is_strm = false;
+                if (!probe_and_prebuf_sd_wav(s_files[v_indices[vi]], scratch_buf, scratch_cap,
+                                             pool_ + cursor, max_user_end - cursor,
+                                             slen, prebuf, doff, afmt, bps, ch,
+                                             srr, ls, le, has_lp, is_strm)) continue;
 
-                MultiZone& z = s_staged[zc++];
+                MultiZone& z = s_staged[zc];
+                s_staged_files[zc] = s_files[v_indices[vi]];
+                zc++;
                 z = MultiZone{};
-                z.pool_offset  = cursor;
-                z.length       = slen;
-                z.loop_start   = ls;
-                z.loop_end     = le;
-                z.sr_ratio     = srr;
-                z.gain         = 1.0f;
-                z.tune_semi    = 0.0f;
-                z.root_note    = (uint8_t)roots[r];
-                z.lo_key       = (uint8_t)lo_k;
-                z.hi_key       = (uint8_t)hi_k;
-                z.lo_vel       = (uint8_t)((vi == 0) ? 0 : ((vi * 128) / nv));
-                z.hi_vel       = (uint8_t)((vi == nv - 1) ? 127 : (((vi + 1) * 128) / nv - 1));
-                z.vel_layer    = (uint8_t)((vi < 4) ? vi : 3);
-                z.loop_enabled = has_lp ? 1u : 0u;
-                cursor += slen;
+                z.pool_offset      = cursor;
+                z.length           = slen;
+                z.prebuf_frames    = prebuf;
+                z.data_byte_offset = doff;
+                z.src_afmt         = afmt;
+                z.src_bps          = bps;
+                z.channels         = ch;
+                z.is_streaming     = is_strm ? 1u : 0u;
+                z.loop_start       = ls;
+                z.loop_end         = le;
+                z.sr_ratio         = srr;
+                z.gain             = 1.0f;
+                z.tune_semi        = 0.0f;
+                z.root_note        = (uint8_t)roots[r];
+                z.lo_key           = (uint8_t)lo_k;
+                z.hi_key           = (uint8_t)hi_k;
+                z.lo_vel           = (uint8_t)((vi == 0) ? 0 : ((vi * 128) / nv));
+                z.hi_vel           = (uint8_t)((vi == nv - 1) ? 127 : (((vi + 1) * 128) / nv - 1));
+                z.vel_layer        = (uint8_t)((vi < 4) ? vi : 3);
+                z.loop_enabled     = has_lp ? 1u : 0u;
+                cursor += prebuf * (uint32_t)ch;
             }
         }
     }
 
     if (zc == 0) return false;
 
-    /* Atomically publish new active zones (ISR-safe!) */
+    /* Atomically publish new active zones & SD file handles (ISR-safe!) */
     active_ready_ = false;
+    reset_all_streams();
     memcpy(active_zones_, s_staged, (size_t)zc * sizeof(MultiZone));
+    memcpy(active_zone_files_, s_staged_files, (size_t)zc * sizeof(elz_sd_ms_file_t));
     active_zone_cnt_   = zc;
     active_vel_layers_ = (max_vl > 4) ? 4 : ((max_vl < 1) ? 1 : max_vl);
     active_end_        = cursor;
+    ms_mem_barrier();
     active_ready_      = true;
     return true;
 }
@@ -942,25 +1088,28 @@ bool MultisampleBank::load_sd_entry(const elz_sd_ms_inst_t& entry, uint8_t* scra
 bool MultisampleBank::save_ram_draft() {
     if (!pool_ || pool_cap_ <= builtin_end_ + 4096u || active_zone_cnt_ <= 0) return false;
 
-    /* Collect unique recorded PCM spans across active_zones_[] (deduplicating multi-zone recordings!) */
-    struct Span { uint32_t old_off; uint32_t len; uint32_t new_off; };
+    /* Collect unique resident RAM PCM spans (prebuf_frames * channels!) across active_zones_[] */
+    struct Span { uint32_t old_off; uint32_t samps; uint32_t new_off; };
     Span spans[MS_MAX_ZONES];
     int n_spans = 0;
     uint32_t total_samps = 0u;
     for (int i = 0; i < active_zone_cnt_; i++) {
         const MultiZone& z = active_zones_[i];
-        if (z.length < 4u || z.pool_offset >= pool_cap_) continue;
+        const uint32_t ram_f = (z.prebuf_frames > 0u && z.prebuf_frames <= z.length) ? z.prebuf_frames : z.length;
+        const uint32_t ch    = (z.channels == 2u) ? 2u : 1u;
+        const uint32_t z_samps = ram_f * ch;
+        if (z.length < 4u || z_samps < 4u || z.pool_offset >= pool_cap_) continue;
+        uint32_t clamped_samps = z_samps;
+        if (z.pool_offset + clamped_samps > pool_cap_) clamped_samps = pool_cap_ - z.pool_offset;
         bool dup = false;
         for (int k = 0; k < n_spans; k++) {
-            if (spans[k].old_off == z.pool_offset && spans[k].len == z.length) { dup = true; break; }
+            if (spans[k].old_off == z.pool_offset && spans[k].samps == clamped_samps) { dup = true; break; }
         }
         if (!dup && n_spans < MS_MAX_ZONES) {
-            uint32_t clamped_len = z.length;
-            if (z.pool_offset + clamped_len > pool_cap_) clamped_len = pool_cap_ - z.pool_offset;
             spans[n_spans].old_off = z.pool_offset;
-            spans[n_spans].len     = clamped_len;
+            spans[n_spans].samps   = clamped_samps;
             spans[n_spans].new_off = 0u;
-            total_samps += clamped_len;
+            total_samps += clamped_samps;
             n_spans++;
         }
     }
@@ -972,8 +1121,8 @@ bool MultisampleBank::save_ram_draft() {
         uint32_t wr = dst_base;
         for (int k = 0; k < n_spans; k++) {
             spans[k].new_off = wr;
-            memmove(pool_ + wr, pool_ + spans[k].old_off, (size_t)spans[k].len * sizeof(int16_t));
-            wr += spans[k].len;
+            memmove(pool_ + wr, pool_ + spans[k].old_off, (size_t)spans[k].samps * sizeof(int16_t));
+            wr += spans[k].samps;
         }
         draft_pool_start_ = dst_base;
     } else if (total_samps == 0u) {
@@ -988,11 +1137,16 @@ bool MultisampleBank::save_ram_draft() {
     ram_draft_vel_layers_ = active_vel_layers_;
     for (int i = 0; i < active_zone_cnt_; i++) {
         ram_draft_zones_[i] = active_zones_[i];
-        if (ram_draft_zones_[i].length >= 4u) {
+        ram_draft_files_[i] = active_zone_files_[i];
+        const MultiZone& z = active_zones_[i];
+        const uint32_t ram_f = (z.prebuf_frames > 0u && z.prebuf_frames <= z.length) ? z.prebuf_frames : z.length;
+        const uint32_t ch    = (z.channels == 2u) ? 2u : 1u;
+        uint32_t z_samps = ram_f * ch;
+        if (z.pool_offset < pool_cap_ && z.pool_offset + z_samps > pool_cap_) z_samps = pool_cap_ - z.pool_offset;
+        if (z.length >= 4u && z_samps >= 4u) {
             for (int k = 0; k < n_spans; k++) {
-                if (spans[k].old_off == active_zones_[i].pool_offset && spans[k].len == active_zones_[i].length) {
+                if (spans[k].old_off == z.pool_offset && spans[k].samps == z_samps) {
                     ram_draft_zones_[i].pool_offset = spans[k].new_off;
-                    ram_draft_zones_[i].length      = spans[k].len;
                     break;
                 }
             }
@@ -1006,9 +1160,10 @@ bool MultisampleBank::save_ram_draft() {
 bool MultisampleBank::restore_ram_draft() {
     if (!has_ram_draft_ || ram_draft_cnt_ <= 0 || !pool_) return false;
     active_ready_ = false;
+    reset_all_streams();
 
     /* Copy packed draft PCM back down to builtin_end_ (deduplicated) so user can keep recording seamlessly! */
-    struct Span { uint32_t old_off; uint32_t len; uint32_t new_off; };
+    struct Span { uint32_t old_off; uint32_t samps; uint32_t new_off; };
     Span spans[MS_MAX_ZONES];
     int n_spans = 0;
     uint32_t cursor = builtin_end_;
@@ -1016,21 +1171,24 @@ bool MultisampleBank::restore_ram_draft() {
 
     for (int i = 0; i < ram_draft_cnt_; i++) {
         const MultiZone& z = ram_draft_zones_[i];
-        if (z.length < 4u || z.pool_offset >= pool_cap_) continue;
+        const uint32_t ram_f = (z.prebuf_frames > 0u && z.prebuf_frames <= z.length) ? z.prebuf_frames : z.length;
+        const uint32_t ch    = (z.channels == 2u) ? 2u : 1u;
+        const uint32_t z_samps = ram_f * ch;
+        if (z.length < 4u || z_samps < 4u || z.pool_offset >= pool_cap_) continue;
         int found = -1;
         for (int k = 0; k < n_spans; k++) {
-            if (spans[k].old_off == z.pool_offset && spans[k].len == z.length) { found = k; break; }
+            if (spans[k].old_off == z.pool_offset && spans[k].samps == z_samps) { found = k; break; }
         }
         if (found < 0 && n_spans < MS_MAX_ZONES) {
             spans[n_spans].old_off = z.pool_offset;
-            spans[n_spans].len     = z.length;
+            spans[n_spans].samps   = z_samps;
             if (z.pool_offset < builtin_end_) {
                 /* Built-in zone copied via copy-on-write: keep direct built-in pool pointer! */
                 spans[n_spans].new_off = z.pool_offset;
-            } else if (cursor + z.length <= lim) {
+            } else if (cursor + z_samps <= lim) {
                 spans[n_spans].new_off = cursor;
-                memmove(pool_ + cursor, pool_ + z.pool_offset, (size_t)z.length * sizeof(int16_t));
-                cursor += z.length;
+                memmove(pool_ + cursor, pool_ + z.pool_offset, (size_t)z_samps * sizeof(int16_t));
+                cursor += z_samps;
             } else {
                 spans[n_spans].new_off = z.pool_offset;
             }
@@ -1041,10 +1199,15 @@ bool MultisampleBank::restore_ram_draft() {
     active_zone_cnt_   = ram_draft_cnt_;
     active_vel_layers_ = ram_draft_vel_layers_;
     for (int i = 0; i < ram_draft_cnt_; i++) {
-        active_zones_[i] = ram_draft_zones_[i];
-        if (active_zones_[i].length >= 4u) {
+        active_zones_[i]      = ram_draft_zones_[i];
+        active_zone_files_[i] = ram_draft_files_[i];
+        const MultiZone& z = ram_draft_zones_[i];
+        const uint32_t ram_f = (z.prebuf_frames > 0u && z.prebuf_frames <= z.length) ? z.prebuf_frames : z.length;
+        const uint32_t ch    = (z.channels == 2u) ? 2u : 1u;
+        const uint32_t z_samps = ram_f * ch;
+        if (z.length >= 4u && z_samps >= 4u) {
             for (int k = 0; k < n_spans; k++) {
-                if (spans[k].old_off == ram_draft_zones_[i].pool_offset && spans[k].len == ram_draft_zones_[i].length) {
+                if (spans[k].old_off == z.pool_offset && spans[k].samps == z_samps) {
                     active_zones_[i].pool_offset = spans[k].new_off;
                     break;
                 }
@@ -1054,6 +1217,7 @@ bool MultisampleBank::restore_ram_draft() {
     active_end_            = cursor;
     live_workspace_active_ = true;
     live_dirty_            = true;
+    ms_mem_barrier();
     active_ready_          = (active_zone_cnt_ > 0);
     if (active_zone_cnt_ > 0) {
         int za = -1, zb = -1; float bb = 0.0f;
@@ -1112,6 +1276,7 @@ bool MultisampleBank::select_instrument(int idx, uint8_t* scratch_buf, uint32_t 
     rec_armed_mask_        = 0ULL;
     rec_was_auto_armed_    = false;
     last_hit_silent_       = false;
+    reset_all_streams();
     if (idx < 0 || idx >= inst_count_) idx = 0;
 
     /* 1. Built-in Studio Instruments (0..2) */
@@ -1452,12 +1617,15 @@ bool MultisampleBank::split_zone_at_note(uint8_t target_note, int8_t kb_octave, 
     }
     if (col_cnt <= 0 || active_zone_cnt_ + col_cnt > MS_MAX_ZONES) return false;
 
-    static MultiZone s_split[MS_MAX_ZONES];
+    static MultiZone        s_split[MS_MAX_ZONES];
+    static elz_sd_ms_file_t s_split_files[MS_MAX_ZONES];
     int dst = 0;
     for (int i = 0; i < active_zone_cnt_; i++) {
         const MultiZone& z = active_zones_[i];
         if (z.lo_key != col_lo || z.hi_key != col_hi) {
-            s_split[dst++] = z;
+            s_split[dst]       = z;
+            s_split_files[dst] = active_zone_files_[i];
+            dst++;
             continue;
         }
         /* Split z into left [col_lo..left_hi] and right [right_lo..col_hi] */
@@ -1468,31 +1636,41 @@ bool MultisampleBank::split_zone_at_note(uint8_t target_note, int8_t kb_octave, 
 
         MultiZone zl = z;
         MultiZone zr = z;
+        elz_sd_ms_file_t fl = active_zone_files_[i];
+        elz_sd_ms_file_t fr = active_zone_files_[i];
         zl.lo_key = col_lo;            zl.hi_key = (uint8_t)left_hi;
         zr.lo_key = (uint8_t)right_lo; zr.hi_key = col_hi;
 
         if (has_audio) {
             if (root_on_lhs) {
                 /* Left keeps recorded audio; newly carved right half starts empty ready for FN+OK! */
-                zr.pool_offset = 0u; zr.length = 0u; zr.loop_start = 0u; zr.loop_end = 0u;
+                zr.pool_offset = 0u; zr.length = 0u; zr.prebuf_frames = 0u; zr.loop_start = 0u; zr.loop_end = 0u;
                 zr.sr_ratio = 1.0f;  zr.gain = 1.0f; zr.tune_semi = 0.0f; zr.loop_enabled = 0u;
+                zr.channels = 1u;    zr.is_streaming = 0u; zr.data_byte_offset = 0u;
                 zr.root_note = (note_i >= right_lo) ? (uint8_t)note_i : (uint8_t)mid_r;
+                memset(&fr, 0, sizeof(fr));
             } else {
                 /* Right keeps recorded audio; newly carved left half starts empty ready for FN+OK! */
-                zl.pool_offset = 0u; zl.length = 0u; zl.loop_start = 0u; zl.loop_end = 0u;
+                zl.pool_offset = 0u; zl.length = 0u; zl.prebuf_frames = 0u; zl.loop_start = 0u; zl.loop_end = 0u;
                 zl.sr_ratio = 1.0f;  zl.gain = 1.0f; zl.tune_semi = 0.0f; zl.loop_enabled = 0u;
+                zl.channels = 1u;    zl.is_streaming = 0u; zl.data_byte_offset = 0u;
                 zl.root_note = (note_i <= left_hi) ? (uint8_t)note_i : (uint8_t)mid_l;
+                memset(&fl, 0, sizeof(fl));
             }
         } else {
             zl.root_note = (note_i <= left_hi)  ? (uint8_t)note_i : (uint8_t)mid_l;
             zr.root_note = (note_i >= right_lo) ? (uint8_t)note_i : (uint8_t)mid_r;
+            zl.channels = 1u; zl.is_streaming = 0u; zl.prebuf_frames = 0u;
+            zr.channels = 1u; zr.is_streaming = 0u; zr.prebuf_frames = 0u;
         }
-        s_split[dst++] = zl;
-        s_split[dst++] = zr;
+        s_split[dst]       = zl; s_split_files[dst] = fl; dst++;
+        s_split[dst]       = zr; s_split_files[dst] = fr; dst++;
     }
 
     active_ready_ = false;
+    reset_all_streams();
     memcpy(active_zones_, s_split, (size_t)dst * sizeof(MultiZone));
+    memcpy(active_zone_files_, s_split_files, (size_t)dst * sizeof(elz_sd_ms_file_t));
     active_zone_cnt_ = dst;
     armed_mask_      = 0ULL; /* Clean slate so user can immediately FN-toggle whichever split zone they want! */
     recompute_vel_layer_count();
@@ -1637,8 +1815,10 @@ bool MultisampleBank::set_key_vel_layers(uint8_t target_note, uint8_t mode) {
         return true;
     }
 
-    /* Build N replacement zones for this column (preserving exact lo_key/hi_key & recorded audio!) */
-    MultiZone repl[4];
+    /* Build N replacement zones for this column (preserving exact lo_key/hi_key, SD file handles & recorded audio!) */
+    MultiZone        repl[4];
+    elz_sd_ms_file_t repl_f[4];
+    memset(repl_f, 0, sizeof(repl_f));
     if (n_want == 1) {
         int pick_k = -1;
         if (old_sel_k >= 0 && active_zones_[old_idx[old_sel_k]].length > 0u) pick_k = old_sel_k;
@@ -1648,11 +1828,13 @@ bool MultisampleBank::set_key_vel_layers(uint8_t target_note, uint8_t mode) {
             }
         }
         if (pick_k >= 0) {
-            repl[0] = active_zones_[old_idx[pick_k]];
+            repl[0]   = active_zones_[old_idx[pick_k]];
+            repl_f[0] = active_zone_files_[old_idx[pick_k]];
         } else {
             repl[0] = MultiZone{};
             repl[0].sr_ratio  = 1.0f;
             repl[0].gain      = 1.0f;
+            repl[0].channels  = 1u;
             repl[0].root_note = key_root;
         }
         repl[0].lo_key    = col_lo;
@@ -1663,11 +1845,13 @@ bool MultisampleBank::set_key_vel_layers(uint8_t target_note, uint8_t mode) {
     } else {
         for (int k = 0; k < n_want; k++) {
             if (k < m) {
-                repl[k] = active_zones_[old_idx[k]];
+                repl[k]   = active_zones_[old_idx[k]];
+                repl_f[k] = active_zone_files_[old_idx[k]];
             } else {
                 repl[k] = MultiZone{};
                 repl[k].sr_ratio  = 1.0f;
                 repl[k].gain      = 1.0f;
+                repl[k].channels  = 1u;
                 repl[k].root_note = key_root;
             }
             repl[k].lo_key    = col_lo;
@@ -1679,18 +1863,25 @@ bool MultisampleBank::set_key_vel_layers(uint8_t target_note, uint8_t mode) {
     }
 
     /* Rebuild active_zones_[] keeping all other columns untouched + inserting repl[0..n_want-1] */
-    static MultiZone s_rebuilt[MS_MAX_ZONES];
+    static MultiZone        s_rebuilt[MS_MAX_ZONES];
+    static elz_sd_ms_file_t s_rebuilt_files[MS_MAX_ZONES];
     int dst = 0;
     for (int i = 0; i < active_zone_cnt_; i++) {
         if (!(active_zones_[i].lo_key == col_lo && active_zones_[i].hi_key == col_hi) && dst < MS_MAX_ZONES) {
-            s_rebuilt[dst++] = active_zones_[i];
+            s_rebuilt[dst]       = active_zones_[i];
+            s_rebuilt_files[dst] = active_zone_files_[i];
+            dst++;
         }
     }
     int first_new = dst;
     for (int k = 0; k < n_want && dst < MS_MAX_ZONES; k++) {
-        s_rebuilt[dst++] = repl[k];
+        s_rebuilt[dst]       = repl[k];
+        s_rebuilt_files[dst] = repl_f[k];
+        dst++;
     }
+    reset_all_streams();
     memcpy(active_zones_, s_rebuilt, (size_t)dst * sizeof(MultiZone));
+    memcpy(active_zone_files_, s_rebuilt_files, (size_t)dst * sizeof(elz_sd_ms_file_t));
     active_zone_cnt_ = dst;
 
     recompute_vel_layer_count();
@@ -1757,6 +1948,7 @@ bool MultisampleBank::adjust_active_zone_floor(int delta) {
 void MultisampleBank::clear_all_zones() {
     if (live_rec_active_) cancel_live_rec();
     active_ready_          = false;
+    reset_all_streams();
     active_zone_cnt_       = 0;
     active_vel_layers_     = 1;
     live_workspace_active_ = true;
@@ -1966,14 +2158,19 @@ bool MultisampleBank::stop_live_rec() {
         if (z.length < 4u && rec_root_note_ >= z.lo_key && rec_root_note_ <= z.hi_key) {
             z.root_note = rec_root_note_;
         }
-        z.pool_offset  = rec_start_off_;
-        z.length       = len;
-        z.loop_start   = (len > 4800u) ? (len / 3u) : 0u;
-        z.loop_end     = (len > 4800u) ? (len - 512u) : 0u;
-        z.sr_ratio     = 1.0f;
-        z.gain         = 1.0f;
-        z.tune_semi    = 0.0f;
-        z.loop_enabled = 0u;
+        z.pool_offset      = rec_start_off_;
+        z.length           = len;
+        z.prebuf_frames    = len;
+        z.data_byte_offset = 0u;
+        z.channels         = 1u;
+        z.is_streaming     = 0u;
+        z.loop_start       = (len > 4800u) ? (len / 3u) : 0u;
+        z.loop_end         = (len > 4800u) ? (len - 512u) : 0u;
+        z.sr_ratio         = 1.0f;
+        z.gain             = 1.0f;
+        z.tune_semi        = 0.0f;
+        z.loop_enabled     = 0u;
+        memset(&active_zone_files_[zi], 0, sizeof(active_zone_files_[zi]));
         last_written   = zi;
     }
 
@@ -2007,8 +2204,10 @@ bool MultisampleBank::delete_active_zone(uint8_t fallback_note) {
     if (del_idx < 0 || del_idx >= active_zone_cnt_) del_idx = active_zone_cnt_ - 1;
 
     active_ready_ = false;
+    reset_all_streams();
     for (int i = del_idx; i + 1 < active_zone_cnt_; i++) {
-        active_zones_[i] = active_zones_[i + 1];
+        active_zones_[i]      = active_zones_[i + 1];
+        active_zone_files_[i] = active_zone_files_[i + 1];
     }
     active_zone_cnt_--;
 
@@ -2070,8 +2269,6 @@ int MultisampleBank::write_active_sfz_to_sd(const char* folder_name, uint8_t* xf
         p[0] = (uint8_t)(v & 0xFFu); p[1] = (uint8_t)((v >> 8) & 0xFFu);
     };
 
-    const uint32_t max_wav_samps = (xfer_cap - 44u) / 2u;
-
     /* 1. Write unique recorded zones (deduplicating multi-zone shared buffers!) as Z01.WAV..Z64.WAV */
     int zone_wav_id[MS_MAX_ZONES];
     int written_zones = 0;
@@ -2083,6 +2280,8 @@ int MultisampleBank::write_active_sfz_to_sd(const char* folder_name, uint8_t* xf
         int shared = -1;
         for (int prev = 0; prev < zi; prev++) {
             if (zone_wav_id[prev] >= 0 &&
+                active_zones_[prev].is_streaming == z.is_streaming &&
+                active_zones_[prev].channels == z.channels &&
                 active_zones_[prev].pool_offset == z.pool_offset &&
                 active_zones_[prev].length == z.length) {
                 shared = zone_wav_id[prev];
@@ -2094,16 +2293,53 @@ int MultisampleBank::write_active_sfz_to_sd(const char* folder_name, uint8_t* xf
             written_zones++;
             continue;
         }
-        uint32_t samps = z.length;
-        if (z.pool_offset + samps > pool_cap_) samps = pool_cap_ - z.pool_offset;
-        if (samps > max_wav_samps) samps = max_wav_samps;
-        uint32_t data_bytes = samps * 2u;
+        const uint32_t ch = (z.channels == 2u) ? 2u : 1u;
+        const uint32_t max_wav_frames = (xfer_cap - 44u) / (2u * ch);
+        uint32_t frames = z.length;
+        if (frames > max_wav_frames) frames = max_wav_frames;
+        uint32_t data_bytes = 0u;
 
+        if (z.is_streaming == 0u) {
+            uint32_t avail_frames = (pool_cap_ > z.pool_offset) ? ((pool_cap_ - z.pool_offset) / ch) : 0u;
+            if (frames > avail_frames) frames = avail_frames;
+            data_bytes = frames * ch * 2u;
+            memcpy(xfer_buf + 44, pool_ + z.pool_offset, data_bytes);
+        } else {
+            /* Stream full PCM from SD source WAV into xfer_buf + 44 when exporting modified SD instrument! */
+            static uint8_t s_exp_raw[8192];
+            const uint32_t bps_b  = (uint32_t)(z.src_bps >> 3);
+            const uint32_t stride = ch * bps_b;
+            if (stride == 0u) continue;
+            uint32_t max_bf = (uint32_t)sizeof(s_exp_raw) / stride;
+            uint32_t done_f = 0u;
+            int16_t* dst_pcm = (int16_t*)(xfer_buf + 44);
+            while (done_f < frames) {
+                uint32_t batch = frames - done_f;
+                if (batch > max_bf) batch = max_bf;
+                uint32_t got_b = 0u;
+                if (elz_sd_read_multisample_chunk(&active_zone_files_[zi],
+                                                  z.data_byte_offset + done_f * stride,
+                                                  s_exp_raw, batch * stride, &got_b) != 0 || got_b < stride) {
+                    break;
+                }
+                uint32_t gf = got_b / stride;
+                if (gf > batch) gf = batch;
+                decode_pcm_frames_to_i16(s_exp_raw, gf, z.src_afmt, z.src_bps, (uint8_t)ch,
+                                         dst_pcm + done_f * ch, (uint8_t)ch);
+                done_f += gf;
+                if (got_b < batch * stride) break;
+            }
+            frames = done_f;
+            if (frames < 16u) continue;
+            data_bytes = frames * ch * 2u;
+        }
+
+        uint32_t wav_sr = (uint32_t)(z.sr_ratio * 48000.0f + 0.5f);
+        if (wav_sr < 8000u || wav_sr > 192000u) wav_sr = 48000u;
         memcpy(xfer_buf + 0,  "RIFF", 4); w32(xfer_buf + 4, 36u + data_bytes); memcpy(xfer_buf + 8,  "WAVE", 4);
-        memcpy(xfer_buf + 12, "fmt ", 4); w32(xfer_buf + 16, 16u); w16(xfer_buf + 20, 1u); w16(xfer_buf + 22, 1u);
-        w32(xfer_buf + 24, 48000u); w32(xfer_buf + 28, 48000u * 2u); w16(xfer_buf + 32, 2u); w16(xfer_buf + 34, 16u);
+        memcpy(xfer_buf + 12, "fmt ", 4); w32(xfer_buf + 16, 16u); w16(xfer_buf + 20, 1u); w16(xfer_buf + 22, (uint16_t)ch);
+        w32(xfer_buf + 24, wav_sr); w32(xfer_buf + 28, wav_sr * ch * 2u); w16(xfer_buf + 32, (uint16_t)(ch * 2u)); w16(xfer_buf + 34, 16u);
         memcpy(xfer_buf + 36, "data", 4); w32(xfer_buf + 40, data_bytes);
-        memcpy(xfer_buf + 44, pool_ + z.pool_offset, data_bytes);
 
         int n1 = zi + 1;
         char zfn[12];
@@ -2194,6 +2430,231 @@ int MultisampleBank::save_active_to_sd(const char* inst_name, uint8_t* xfer_buf,
     }
     live_dirty_ = false;
     return active_inst_;
+}
+
+/* ==================== DIRECT-FROM-SD ASYNC SPSC VOICE STREAMING ==================== */
+
+int8_t MultisampleBank::acquire_stream(int zone_idx, uint32_t start_frame, uint8_t loop_override) {
+    if (!active_ready_ || zone_idx < 0 || zone_idx >= active_zone_cnt_) return -1;
+    const MultiZone& z = active_zones_[zone_idx];
+    if (z.is_streaming == 0u || z.length <= z.prebuf_frames) return -1;
+
+    /* If a loop sits completely inside the RAM attack pre-buffer, no SD stream is needed at all! */
+    const bool do_loop = (loop_override == 1u) ? (z.length > 64u)
+                       : (loop_override == 2u) ? false
+                       : (z.loop_enabled != 0u && z.loop_end > z.loop_start + 32u);
+    const uint32_t l_end = (z.loop_end > z.loop_start + 32u) ? z.loop_end : (z.length - 2u);
+    if (do_loop && l_end <= z.prebuf_frames && start_frame < z.prebuf_frames) {
+        return -1;
+    }
+
+    for (int i = 0; i < MS_MAX_STREAMS; i++) {
+        if (streams_[i].active == 0u) {
+            MultiStreamSlot& s = streams_[i];
+            const uint32_t sf = (start_frame < z.prebuf_frames) ? z.prebuf_frames : start_frame;
+            s.zone_idx   = (int16_t)zone_idx;
+            s.loop_mode  = loop_override;
+            s.seek_frame = sf;
+            s.stream_rd  = 0u;
+            s.last_l     = 0.0f;
+            s.last_r     = 0.0f;
+            s.fade_gain  = 1.0f;
+            ms_mem_barrier();
+            s.generation = s.generation + 1u;
+            ms_mem_barrier();
+            s.active     = 1u;
+            return (int8_t)i;
+        }
+    }
+    return -1;
+}
+
+void MultisampleBank::release_stream(int8_t& slot_idx) {
+    if (slot_idx >= 0 && slot_idx < MS_MAX_STREAMS) {
+        streams_[slot_idx].active = 0u;
+        ms_mem_barrier();
+    }
+    slot_idx = -1;
+}
+
+void MultisampleBank::reset_all_streams() {
+    for (int i = 0; i < MS_MAX_STREAMS; i++) {
+        streams_[i].active      = 0u;
+        streams_[i].zone_idx    = -1;
+        streams_[i].stream_rd   = 0u;
+        streams_[i].stream_wr   = 0u;
+        streams_[i].eof_reached = 0u;
+        streams_[i].acked_gen   = streams_[i].generation;
+        streams_[i].last_l      = 0.0f;
+        streams_[i].last_r      = 0.0f;
+        streams_[i].fade_gain   = 1.0f;
+    }
+    ms_mem_barrier();
+}
+
+int MultisampleBank::active_stream_count() {
+    int c = 0;
+    for (int i = 0; i < MS_MAX_STREAMS; i++) {
+        if (streams_[i].active != 0u) c++;
+    }
+    return c;
+}
+
+bool MultisampleBank::active_inst_has_streaming() {
+    for (int i = 0; i < active_zone_cnt_; i++) {
+        if (active_zones_[i].is_streaming != 0u) return true;
+    }
+    return false;
+}
+
+void MultisampleBank::service_streams(int max_chunks) {
+    if (!active_ready_ || active_zone_cnt_ <= 0 || max_chunks <= 0) return;
+
+    /* Scratch raw decode buffer in static DDR2 (max 1024 frames * 2 ch * 4 B = 8,192 B!) */
+    static uint8_t s_chunk_raw[MS_STREAM_CHUNK_FRAMES * 8u];
+    static int16_t s_chunk_dec[MS_STREAM_CHUNK_FRAMES * 2u];
+
+    for (int pass = 0; pass < max_chunks; pass++) {
+        /* Priority scheduler: always refill the active stream with the fewest buffered frames first! */
+        int best_slot = -1;
+        uint32_t best_avail = 0xFFFFFFFFu;
+
+        for (int i = 0; i < MS_MAX_STREAMS; i++) {
+            MultiStreamSlot& s = streams_[i];
+            if (s.active == 0u) continue;
+            uint32_t gen = s.generation;
+            if (s.acked_gen != gen) {
+                /* Newly acquired voice stream -> highest priority (0 frames buffered)! */
+                best_slot  = i;
+                best_avail = 0u;
+                break;
+            }
+            if (s.eof_reached != 0u) continue;
+            uint32_t rd = s.stream_rd;
+            uint32_t wr = s.stream_wr;
+            uint32_t avail = (wr >= rd) ? (wr - rd) : 0u;
+            /* Low-water refill threshold: refill whenever ring has room for at least one full chunk! */
+            if (avail + MS_STREAM_CHUNK_FRAMES <= MS_STREAM_RING_FRAMES - 128u && avail < best_avail) {
+                best_avail = avail;
+                best_slot  = i;
+            }
+        }
+        if (best_slot < 0) break;
+
+        MultiStreamSlot& s = streams_[best_slot];
+        uint32_t gen = s.generation;
+        ms_mem_barrier();
+        int zi = (int)s.zone_idx;
+        if (s.active == 0u || zi < 0 || zi >= active_zone_cnt_) {
+            s.eof_reached = 1u;
+            s.acked_gen   = gen;
+            continue;
+        }
+        const MultiZone& z = active_zones_[zi];
+        if (z.is_streaming == 0u || z.length < 4u) {
+            s.eof_reached = 1u;
+            s.acked_gen   = gen;
+            continue;
+        }
+
+        if (s.acked_gen != gen) {
+            uint8_t lm = s.loop_mode;
+            bool do_lp = (lm == 1u) ? (z.length > 64u)
+                       : (lm == 2u) ? false
+                       : (z.loop_enabled != 0u && z.loop_end > z.loop_start + 32u);
+            uint32_t ls = (z.loop_end > z.loop_start + 32u) ? z.loop_start : (z.length >> 1);
+            uint32_t le = (z.loop_end > z.loop_start + 32u) ? z.loop_end   : (z.length - 1u);
+            if (le > z.length) le = z.length;
+            if (ls >= le) ls = 0u;
+            s.file_frame  = (s.seek_frame < z.length) ? s.seek_frame : z.length;
+            s.do_loop     = do_lp ? 1u : 0u;
+            s.loop_start  = ls;
+            s.loop_end    = le;
+            s.channels    = (z.channels == 2u) ? 2u : 1u;
+            s.stream_wr   = 0u;
+            s.eof_reached = 0u;
+            ms_mem_barrier();
+            s.acked_gen   = gen;
+        }
+
+        const uint32_t ch     = (z.channels == 2u) ? 2u : 1u;
+        const uint32_t bps_b  = (uint32_t)(z.src_bps >> 3);
+        const uint32_t stride = ch * bps_b;
+        if (stride == 0u) { s.eof_reached = 1u; continue; }
+
+        uint32_t rd = s.stream_rd;
+        uint32_t wr = s.stream_wr;
+        uint32_t avail = (wr >= rd) ? (wr - rd) : 0u;
+        uint32_t space = (avail < MS_STREAM_RING_FRAMES - 64u) ? (MS_STREAM_RING_FRAMES - 64u - avail) : 0u;
+        uint32_t want  = (space > MS_STREAM_CHUNK_FRAMES) ? MS_STREAM_CHUNK_FRAMES : space;
+        if (want == 0u) continue;
+
+        uint32_t produced = 0u;
+        while (produced < want) {
+            if (s.generation != gen || s.active == 0u) break; /* Voice stolen/released mid-fill! */
+
+            uint32_t end_lim = s.do_loop ? s.loop_end : z.length;
+            if (s.file_frame >= end_lim) {
+                if (s.do_loop && s.loop_end > s.loop_start) {
+                    s.file_frame = s.loop_start;
+                } else {
+                    s.eof_reached = 1u;
+                    break;
+                }
+            }
+
+            uint32_t batch = want - produced;
+            uint32_t to_end = end_lim - s.file_frame;
+            if (batch > to_end) batch = to_end;
+
+            /* Fast path: when a loop wraps back into the RAM attack pre-buffer, copy straight from pool_! */
+            if (s.file_frame < z.prebuf_frames && pool_) {
+                uint32_t ram_rem = z.prebuf_frames - s.file_frame;
+                if (batch > ram_rem) batch = ram_rem;
+                const int16_t* src = pool_ + z.pool_offset + s.file_frame * ch;
+                for (uint32_t k = 0u; k < batch; k++) {
+                    uint32_t ro = ((wr + produced + k) & MS_STREAM_RING_MASK) * 2u;
+                    if (ch == 2u) {
+                        s.ring[ro]      = src[k * 2u];
+                        s.ring[ro + 1u] = src[k * 2u + 1u];
+                    } else {
+                        int16_t v = src[k];
+                        s.ring[ro]      = v;
+                        s.ring[ro + 1u] = v;
+                    }
+                }
+                s.file_frame += batch;
+                produced     += batch;
+                continue;
+            }
+
+            /* SD Chunk Read + Decode into stereo ring! */
+            uint32_t got_b = 0u;
+            int rc = elz_sd_read_multisample_chunk(&active_zone_files_[zi],
+                                                   z.data_byte_offset + s.file_frame * stride,
+                                                   s_chunk_raw, batch * stride, &got_b);
+            if (rc != 0 || got_b < stride) {
+                s.eof_reached = 1u;
+                break;
+            }
+            uint32_t got_f = got_b / stride;
+            if (got_f > batch) got_f = batch;
+            decode_pcm_frames_to_i16(s_chunk_raw, got_f, z.src_afmt, z.src_bps, (uint8_t)ch,
+                                     s_chunk_dec, 2u);
+            for (uint32_t k = 0u; k < got_f; k++) {
+                uint32_t ro = ((wr + produced + k) & MS_STREAM_RING_MASK) * 2u;
+                s.ring[ro]      = s_chunk_dec[k * 2u];
+                s.ring[ro + 1u] = s_chunk_dec[k * 2u + 1u];
+            }
+            s.file_frame += got_f;
+            produced     += got_f;
+        }
+
+        if (produced > 0u && s.generation == gen && s.active != 0u) {
+            ms_mem_barrier();
+            s.stream_wr = wr + produced;
+        }
+    }
 }
 
 } // namespace elz

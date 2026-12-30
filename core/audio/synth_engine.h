@@ -266,11 +266,15 @@ private:
         uint32_t smp_start    = 0;
         uint32_t smp_end      = 0;
 
-        /* Velocity-Layered Multisampler voice state */
+        /* Velocity-Layered Multisampler voice state (RAM attack pre-buffer + Direct-from-SD stereo streams) */
         int      ms_zone_a    = -1;
         int      ms_zone_b    = -1;
+        int8_t   ms_stream_a  = -1;
+        int8_t   ms_stream_b  = -1;
         float    ms_pos_a     = 0.0f;
         float    ms_pos_b     = 0.0f;
+        double   ms_spos_a    = -1.0;
+        double   ms_spos_b    = -1.0;
         float    ms_blend_b   = 0.0f;
         bool     ms_triggered = false;
 
