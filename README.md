@@ -216,16 +216,12 @@ There is a full desktop simulator for the ELZ_1 Play under `platform/desktop`.
 
 ## Credits
 
-- **Created by:** William Choi-Kim
-- **Hardware platform:** [Sonicware](https://sonicware.jp/pages/elz_1-play) (ELZ_1 play — EP1 OS is an independent drop-in firmware and does not bundle any proprietary Sonicware wavetable ROMs)
-- **Special thanks:** **Stefano Vinci** for support, feedback, and sound design ideas behind the velocity-layered SD/SFZ multisampler, Open-XY / Braids macro engines, and expanded modulation FX bus.
-- **Open-source projects, specs & build dependencies:**
-  - [Open-XY & Open-XY Core Machines](https://github.com/etcetc000/open-xy) (MIT) — inspiration for the clean-room `LAB` 8-engine synth
-  - [Mutable Instruments Braids / Plaits](https://github.com/pichenettes/eurorack) by Émilie Gillet (MIT) — inspiration for clean-room `BRAIDS CSW`, `BRAIDS FLD`, and `CHORD` engines
-  - [SFZ Format Specification](https://sfzformat.com/) (Open Spec) — velocity-layered multisample mapping parsed from `SD:/MultiSamples/`
-  - [Xfer Serum](https://xferrecords.com/products/serum) `.wav` wavetable convention & [Surge XT](https://surge-synthesizer.github.io/) (GPL-3.0, optional test wavetables only; zero Surge code linked)
-  - [Cytomic Linear Trapezoidal SVF](https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf) by Andrew Simper (Public Paper)
-  - [Bubbler One](https://fonts.google.com/specimen/Bubbler+One) typeface by Brenda Gallo (SIL OFL 1.1)
-  - [TI C6000 Code Generation Tools](https://www.ti.com/tool/C6000-CGT) v8.5.0.LTS, [MSYS2 / MinGW-w64 GCC](https://www.msys2.org/), [Python 3](https://www.python.org/), [Pillow](https://python-pillow.org/), and Win32 / Multimedia Audio API
+- [Open-XY & Open-XY Core Machines](https://github.com/etcetc000/open-xy) (MIT) — inspiration for the clean-room `LAB` 8-engine synth
+- [Mutable Instruments Braids / Plaits](https://github.com/pichenettes/eurorack) by Émilie Gillet (MIT) — inspiration for clean-room `BRAIDS CSW`, `BRAIDS FLD`, and `CHORD` engines
+- [SFZ Format Specification](https://sfzformat.com/) (Open Spec) — velocity-layered multisample mapping parsed from `SD:/MultiSamples/`
+- [Xfer Serum](https://xferrecords.com/products/serum) `.wav` wavetable convention & [Surge XT](https://surge-synthesizer.github.io/) (GPL-3.0, optional test wavetables only; zero Surge code linked)
+- [Cytomic Linear Trapezoidal SVF](https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf) by Andrew Simper (Public Paper)
+- [Bubbler One](https://fonts.google.com/specimen/Bubbler+One) typeface by Brenda Gallo (SIL OFL 1.1)
+- [TI C6000 Code Generation Tools](https://www.ti.com/tool/C6000-CGT) v8.5.0.LTS, [MSYS2 / MinGW-w64 GCC](https://www.msys2.org/), [Python 3](https://www.python.org/), [Pillow](https://python-pillow.org/), and Win32 / Multimedia Audio API
 
-See the full Credits page at [site/credits.html](site/credits.html) (or press **OK** on **SETUP** on the hardware).
+See the full Credits page at [site/credits.html](site/credits.html).
