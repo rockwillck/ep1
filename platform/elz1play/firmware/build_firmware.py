@@ -34,7 +34,7 @@ ELZ_BIN_VERSION = 1
 DSP_CPP_SRCS = [
     ROOT / "core" / "audio" / "dsp_math.cpp",
     ROOT / "core" / "audio" / "macro_engine.cpp",
-    ROOT / "core" / "audio" / "chord_engine.cpp",
+    ROOT / "core" / "audio" / "chord_arp.cpp",
     ROOT / "core" / "audio" / "synth_engine.cpp",
     ROOT / "core" / "audio" / "fx_eq.cpp",
     ROOT / "core" / "audio" / "sequencer.cpp",

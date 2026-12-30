@@ -25,7 +25,7 @@ SRCS = [
     ROOT / "core" / "audio" / "wavetable_bank.cpp",
     ROOT / "core" / "audio" / "multisample_bank.cpp",
     ROOT / "core" / "audio" / "macro_engine.cpp",
-    ROOT / "core" / "audio" / "chord_engine.cpp",
+    ROOT / "core" / "audio" / "chord_arp.cpp",
     ROOT / "core" / "audio" / "synth_engine.cpp",
     ROOT / "core" / "audio" / "fx_eq.cpp",
     ROOT / "core" / "audio" / "sequencer.cpp",

@@ -168,43 +168,6 @@ void InstrumentPatch::init_macro_defaults() {
     master_gain       = 0.82f;
 }
 
-void InstrumentPatch::init_chord_defaults() {
-    init_default();
-    engine              = ENGINE_CHORD;
-    memset(&chord_p, 0, sizeof(chord_p));
-    chord_p.mode        = CHORD_MODE_DIATONIC;
-    chord_p.root_key    = 0u; /* C */
-    chord_p.scale       = CSCALE_MAJOR;
-    chord_p.extension   = CEXT_9TH;
-    chord_p.voicing     = CVOIC_AUTO;
-    chord_p.strum_style = CSTRUM_DOWN;
-    chord_p.sound_model = CSND_ORCHID_EP;
-    chord_p.octave      = 0;
-    chord_p.strum_amt   = 0.28f;
-    chord_p.bass_level  = 0.65f;
-    chord_p.spread      = 0.62f;
-    chord_p.warmth      = 0.35f;
-    filter.cutoff       = 0.76f;
-    filter.res          = 0.14f;
-    filter.drive        = 0.12f;
-    filter.keytrack     = 0.30f;
-    amp_env.attack      = 0.008f;
-    amp_env.decay       = 0.45f;
-    amp_env.sustain     = 0.72f;
-    amp_env.release     = 0.55f;
-    mod_env.attack      = 0.010f;
-    mod_env.decay       = 0.42f;
-    mod_env.sustain     = 0.18f;
-    mod_env.release     = 0.35f;
-    mod_env_target      = MOD_CUTOFF;
-    mod_env_depth       = 0.22f;
-    lfo.shape           = LFO_SINE;
-    lfo.target          = MOD_SHAPE;
-    lfo.rate            = 0.75f;
-    lfo.depth           = 0.10f;
-    master_gain         = 0.86f;
-}
-
 void SampleBuffer::attach(int16_t* buf, uint32_t cap) {
     data = buf;
     capacity = cap;
@@ -678,7 +641,6 @@ void SoundEngine::note_on(uint8_t midi_note, uint8_t velocity) {
     vc.ms_blend_b   = 0.0f;
     vc.ms_triggered = false;
     vc.macro_st.reset(voice_age_ * 7919u + (uint32_t)midi_note * 131u + (uint32_t)pick * 17u);
-    vc.chord_st.reset(voice_age_ * 6151u + (uint32_t)midi_note * 193u + (uint32_t)pick * 29u);
 }
 
 void SoundEngine::note_off(uint8_t midi_note) {
@@ -940,7 +902,7 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         }
 
         vc.filt.set_params_norm(cut_norm, dsp::clampf(res_norm, 0.0f, 0.96f));
-        if (patch.engine == ENGINE_MACRO || patch.engine == ENGINE_CHORD) {
+        if (patch.engine == ENGINE_MACRO) {
             vc.filt_r.set_params_norm(cut_norm, dsp::clampf(res_norm, 0.0f, 0.96f));
         }
         const float pan_c = dsp::clampf(pan, -0.9f, 0.9f);
@@ -1069,18 +1031,6 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
             macro_inc = dsp::midi_to_hz(msemi) * dsp::INV_SR;
             if (macro_inc < 0.00005f) macro_inc = 0.00005f;
             if (macro_inc > 0.45f)    macro_inc = 0.45f;
-        }
-
-        /* Precompute Dedicated Chord Machine voicing & subtle pitch modulation ratio */
-        float chord_pitch_ratio = 1.0f;
-        if (patch.engine == ENGINE_CHORD) {
-            if (!vc.chord_st.triggered) {
-                ChordEngine::build_voice(vc.chord_st, vc.note, patch.chord_p);
-            }
-            float dp = pitch_semi_mod + drift_semi * 0.25f;
-            if (dp > 0.001f || dp < -0.001f) {
-                chord_pitch_ratio = dsp::midi_to_hz(60.0f + dp) * (1.0f / 261.625565f);
-            }
         }
 
         /* String period & reciprocal */
@@ -1215,12 +1165,6 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
                                            sig, sig_r);
                 sig   *= 0.78f;
                 sig_r *= 0.78f;
-                stereo_sig = true;
-            } else if (patch.engine == ENGINE_CHORD) {
-                ChordEngine::render_sample(vc.chord_st, patch.chord_p, chord_pitch_ratio,
-                                           shape_mod, macro_vel_norm, sig, sig_r);
-                sig   *= 0.92f;
-                sig_r *= 0.92f;
                 stereo_sig = true;
             } else if (patch.engine == ENGINE_STRING) {
                 int rd = (vc.ks_idx - ks_period) & (Voice::KS_LEN - 1);

@@ -6,6 +6,7 @@
 #include "../hal/storage_hal.h"
 #include "../audio/synth_engine.h"
 #include "../audio/fx_eq.h"
+#include "../audio/chord_arp.h"
 #include "../audio/sequencer.h"
 #include "../tape/tape_engine.h"
 
@@ -120,7 +121,7 @@ public:
     int8_t          octave         = 0;         /* -2..+2 */
     uint8_t         selected_layer = 0;         /* 0..2 */
     uint8_t         mod_tab        = 0;         /* 0=Amp, 1=Mod, 2=LFO */
-    uint8_t         eq_tab         = 0;         /* 0=EQ, 1=Delay, 2=Reverb, 3=Mod FX */
+    uint8_t         eq_tab         = 0;         /* 0=EQ, 1=Delay, 2=Reverb, 3=Mod FX, 4=Chord/Arp */
     uint8_t         mem_tab        = 0;         /* 0=PATCH, 1=SMP, 2=RAM */
     uint8_t         settings_sel   = 0;
     uint8_t         song_sel       = 0;
@@ -160,6 +161,7 @@ public:
     InstrumentPatch patch;
     EqFxParams      eq_fx;
     ModFxParams     mod_fx;
+    ChordArpParams  chord_arp;
     InstrumentPatch engine_patches[ENGINE_COUNT];
     EqFxParams      engine_eq[ENGINE_COUNT];
     ModFxParams     engine_mod_fx[ENGINE_COUNT];
@@ -170,10 +172,11 @@ public:
     void switch_engine(EngineType next_eng);
     void clear_sequencer() { note_q_.push(NoteEvent{CMD_SEQ_CLEAR, 0u, 0u, 0u}); }
 
-    SoundEngine      sound;
-    EqFxProcessor    fx_proc;
-    TapeEngine       tape;
-    EndlessSequencer seq;
+    SoundEngine       sound;
+    EqFxProcessor     fx_proc;
+    ChordArpProcessor chord_arp_proc;
+    TapeEngine        tape;
+    EndlessSequencer  seq;
 
     /* Project, Patch & Sample Libraries */
     static constexpr int MAX_SONGS          = 8;
@@ -209,8 +212,6 @@ public:
     uint8_t        mlt_target_vel      = 96u;  /* Target velocity for instant FN zone arm toggling on MLT */
     uint8_t        mlt_rec_layer       = 1u;   /* 1=1Z, 2=2Z, 3=3Z, 4=4Z stacked velocity zones */
     bool           tape_started_by_mlt = false;
-    bool           chord_hold          = false;/* Chord Machine Hold / Latch toggle (OK on CHD) */
-    int8_t         chord_latched_note  = -1;   /* Active latched root MIDI note while chord_hold ON */
     char           toast_msg[40];
     uint32_t       toast_until_ms = 0;
     char           hw_diag_line1[40];
