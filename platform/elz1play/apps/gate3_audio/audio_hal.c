@@ -486,9 +486,19 @@ interrupt void edma_audio_isr(void) {
     int32_t *tx       = (int32_t *)      ((tx_link == 0x4440u) ? L1D_TX_PING : L1D_TX_PONG);
 
     if (g_audio_cb) {
-        /* Run audio DSP cleanly with interrupts masked (never preempted mid-SPLOOP by INT6!).
-         * At ~10-22% DSP (130-290 us), 3 kHz LED timer (500 Hz/row) stays 100% flicker-free! */
+        /* Nested INT4 LED preemption (TI C674x SPRUFE8B §5.6):
+         * Save IRP, ITSR, and IER, mask everything except INT4 (0.08 us zero-SPLOOP 3 kHz LED scan)
+         * + NMI, then re-enable GIE during audio DSP so LEDs never flicker at ANY DSP load (0..95%)! */
+        uint32_t saved_irp  = IRP;
+        uint32_t saved_itsr = ITSR;
+        uint32_t saved_ier  = IER;
+        IER = (saved_ier & (1u << 4)) | (1u << 1);
+        _restore_interrupts(CSR | 1u);
         g_audio_cb(rx, tx, AUDIO_BLOCK_FRAMES);
+        (void)_disable_interrupts();
+        IER  = saved_ier;
+        ITSR = saved_itsr;
+        IRP  = saved_irp;
     }
 
     if (EDMA_IPR1 & 1u) {

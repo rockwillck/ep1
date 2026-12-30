@@ -48,7 +48,7 @@ static constexpr uint32_t DDR2_SAMPLE_CAP = 2000000u;  /* 4 MiB  = ~41.6 sec @ 4
 /* Hardware RGB LED Matrix Register (GP5[0..15] upper half of GPIO_OUT_DATA45) */
 #define GPIO_OUT_GP5 (*(volatile uint16_t *)0x01E26066u)
 
-/* TIMER64P0 (0x01C20000, 24 MHz AUXCLK, Event 4 -> CPU INT6) for 6 kHz (1 kHz/row) zero-flicker LEDs */
+/* TIMER64P0 (0x01C20000, 24 MHz AUXCLK, Event 4 -> CPU INT4) for 3 kHz preemptive zero-flicker LEDs */
 #define TMR0_TIM12   (*(volatile uint32_t *)0x01C20010u)
 #define TMR0_TIM34   (*(volatile uint32_t *)0x01C20014u)
 #define TMR0_PRD12   (*(volatile uint32_t *)0x01C20018u)
@@ -102,7 +102,7 @@ static void lcd_flush_fast() {
 alignas(8) static uint8_t g_app_storage[sizeof(GrooveboxApp)];
 static GrooveboxApp* volatile g_app = nullptr;
 
-/* Phase-Locked 2-Phase Software-PWM RGB LED Matrix (1,500 Hz = 250 Hz/row = 125 Hz RGB PWM, ZERO beat jitter!) */
+/* Preemptive INT4 2-Phase Software-PWM RGB LED Matrix (3,000 Hz = 500 Hz/row = 250 Hz RGB PWM, ZERO flicker!) */
 static volatile uint16_t g_led_masks[2][6];
 static volatile uint32_t g_led_row = 0u;
 static volatile uint32_t g_led_ph  = 0u;
@@ -252,7 +252,7 @@ static void push_leds_to_matrix(const LedState& leds, bool mute_active) {
     }
 }
 
-/* Single atomic LED row/phase step (~0.25 us). Called phase-locked 2:1 to INT5 (t=0 us & t=666.7 us)! */
+/* Single atomic LED row/phase step (~0.08 us, zero SPLOOP, zero loops). Driven by preemptive INT4 @ 3,000 Hz! */
 static inline void led_matrix_step_row() {
     uint32_t row = g_led_row;
     uint32_t ph  = g_led_ph;
@@ -270,7 +270,7 @@ static inline void led_matrix_step_row() {
     if (cmask) GPIO_CLR(2) = (1u << (8u + row));
 }
 
-/* Phase-Locked Mid-Block Hardware Timer ISR (INT6, Event 4 @ t = 666.7 us after INT5, ZERO audio collision!) */
+/* Highest-Priority Preemptive Hardware Timer ISR (INT4, Event 4 @ exact 3,000 Hz = 333.33 us/step!) */
 extern "C" interrupt void led_timer_isr(void) {
     TMR0_INTCTL  = 0x00000003u; /* clear PRDINTSTAT12 (bit 1), keep PRDINTEN12 (bit 0) */
     INTC_EVTCLR0 = (1u << 4);
@@ -278,37 +278,29 @@ extern "C" interrupt void led_timer_isr(void) {
 }
 
 static void led_timer_start_6khz() {
-    /* Configure TIMER64P0 (24 MHz AUXCLK) for one-shot mid-block LED scanning phase-locked 2:1 to INT5 (750 Hz)!
-     * Tick A fires at t=0 us (start of elz_audio_callback, BEFORE DSP);
-     * Tick B fires via TMR0 one-shot at t=666.7 us (well AFTER worst-case 450 us DSP) ->
-     * Exact 1,500.000 Hz scan = 250 Hz/row = 125 Hz 2-phase RGB PWM with ZERO beat jitter & ZERO flicker! */
+    /* Configure TIMER64P0 (24 MHz AUXCLK) for continuous periodic 3,000 Hz scanning on INT4!
+     * PRD12 = 8,000 / 24 MHz = exact 333.33 us/step -> 500 Hz/row -> 250 Hz 2-phase RGB PWM!
+     * Because INT4 preempts INT5 (audio DSP) cleanly with zero SPLOOP, LED dwell time stays
+     * rock-solid regardless of 0%..95% audio CPU load or note triggers! */
     TMR0_TCR    = 0u;
     TMR0_TGCR   = 0u;          /* hold in reset first to clear any bmtd state */
     TMR0_TIM12  = 0u;
     TMR0_TIM34  = 0u;
-    TMR0_PRD12  = 16000u;      /* 16,000 / 24 MHz = exact 666.67 us = half of 1,333.33 us audio block! */
-    TMR0_REL12  = 16000u;
+    TMR0_PRD12  = 8000u;       /* 8,000 / 24 MHz = exact 333.33 us -> 3,000 Hz */
+    TMR0_REL12  = 8000u;
     TMR0_TGCR   = 0x00000005u; /* TIMMODE=1 (dual 32-bit unchained), TIM12RS=1 */
     TMR0_INTCTL = 0x00000003u; /* clear pending & enable PRDINTEN12 */
 
-    INTC_INTMUX1 = (INTC_INTMUX1 & 0xFF00FFFFu) | (4u << 16); /* Event 4 -> INT6 */
+    INTC_INTMUX1 = (INTC_INTMUX1 & 0xFFFFFF00u) | 4u; /* Event 4 -> INT4 (highest maskable priority!) */
     INTC_EVTCLR0 = (1u << 4);
-    ICR = (1u << 6);
-    IER |= (1u << 6);
+    ICR = (1u << 4);
+    IER |= (1u << 4);
+    TMR0_TCR = (2u << 6);      /* ENAMODE12 = 2 (continuous periodic mode!) */
 }
 
 /* 48 kHz Stereo Audio Callback (runs inside EDMA3 CC0 INT5 ISR @ 750 Hz = 1.333 ms/block) */
 extern "C" void elz_audio_callback(const int32_t* rx, int32_t* tx, uint32_t nframes) {
     uint32_t t0 = TSCL;
-
-    /* 0. Phase-Locked LED Matrix Step (Tick A @ exact t = 0 us) + One-Shot Mid-Block Arm (Tick B @ t = 666.7 us)! */
-    led_matrix_step_row();
-    TMR0_TCR     = 0u;
-    TMR0_TIM12   = 0u;
-    TMR0_PRD12   = 16000u;
-    TMR0_INTCTL  = 0x00000003u;
-    INTC_EVTCLR0 = (1u << 4);
-    TMR0_TCR     = (1u << 6); /* ENAMODE12 = 1 (one-shot -> fires INT6 at t = 666.7 us during idle main loop!) */
 
     /* 1. Fast branchless ms counter (4/3 ms per block -> exact ms clock, zero division!) */
     uint32_t acc = g_isr_tick_ms_acc + 4u;
@@ -747,8 +739,8 @@ int main(void) {
                 usb_audio_detach();
                 TMR0_TCR = 0u;
                 audio_hal_mute(1);
-                /* Mask INT5 (Audio), INT6 (LEDs) & INT7 (USB) BEFORE SD shutdown save so zero ISRs fire! */
-                IER &= ~((1u << 5) | (1u << 6) | (1u << 7));
+                /* Mask INT4 (LEDs), INT5 (Audio) & INT7 (USB) BEFORE SD shutdown save so zero ISRs fire! */
+                IER &= ~((1u << 4) | (1u << 5) | (1u << 7));
                 led_matrix_hw_off();
 
                 /* Render sleek OP-1 minimalist shutdown screen in our exact vector typography */

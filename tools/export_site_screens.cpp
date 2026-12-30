@@ -422,6 +422,27 @@ int main(int argc, char** argv) {
     app.key_event(14, false, 0);
     run_audio_ms(app, 180);
 
+    /* 28b: TONE / CHD (Additive Global Chord & Arpeggiator: UPDN 2O HOLD on FMAJ9!) */
+    app.eq_tab = 4;
+    app.chord_arp.enabled   = 1u;
+    app.chord_arp.type      = CATYPE_DIA9;
+    app.chord_arp.root_key  = 0u; /* C */
+    app.chord_arp.scale     = CASCALE_MAJ;
+    app.chord_arp.play_mode = CAPLAY_ARP_UPDOWN;
+    app.chord_arp.voicing   = CAVOIC_AUTO;
+    app.chord_arp.rate_div  = CARATE_1_16;
+    app.chord_arp.octaves   = 2u;
+    app.chord_arp.hold      = 1u;
+    app.chord_arp.gate      = 0.72f;
+    app.key_event(17, true, 108); /* F4 -> FMAJ9 */
+    run_audio_ms(app, 150);
+    app.key_event(17, false, 0);
+    run_audio_ms(app, 260);
+    capture("28b-tone-chd", 3150);
+    app.chord_arp.hold    = 0u;
+    app.chord_arp.enabled = 0u;
+    run_audio_ms(app, 140);
+
     /* ================= 29-31. TAPE & ENDLESS SEQUENCER ================= */
     /* 29: TAPE / PLAY (4 Colored Tracks + FX:SPACE overlay hovered!) */
     app.active_view = VIEW_TAPE;

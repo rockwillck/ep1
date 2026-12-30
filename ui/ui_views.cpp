@@ -3,6 +3,7 @@
 #include "../core/audio/wavetable_bank.h"
 #include "../core/audio/multisample_bank.h"
 #include "../core/audio/macro_engine.h"
+#include "../core/audio/chord_arp.h"
 #include <math.h>
 
 namespace elz {
@@ -21,6 +22,11 @@ static void draw_minimal_header(Canvas& g, const GrooveboxApp& app, const char* 
     if (app.octave != 0) {
         char ob[8] = {'O', 'C', 'T', (app.octave > 0) ? '+' : '-', (char)('0' + (app.octave > 0 ? app.octave : -app.octave)), '\0'};
         g.text(80, 8, ob, col::ENC_MINT, 1);
+    }
+
+    /* Subtle additive CHD badge whenever Chord/Arp is live on a melodic engine! */
+    if (app.chord_arp.enabled && app.patch.engine != ENGINE_DRUM_SLICER) {
+        g.text(118, 8, "CHD", app.chord_arp.hold ? col::AMBER : col::ENC_BLUE, 1);
     }
 
     /* Right side: Metronome glyph + BPM + subtle transport dot + minimalist Plugged-In / Battery glyph */
@@ -2334,8 +2340,8 @@ static void draw_view_filter(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
 /* ==================== VIEW 7: EQ & FX (CHOIR SILHOUETTES, SOLID BIRD DELAY, 3D REVERB ROOM, MOD BUS) ==================== */
 static void draw_view_eq_fx(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) {
     draw_minimal_header(g, app, "TONE", now_ms);
-    static const char* ET[4] = {"EQ", "DLY", "RVB", "MOD"};
-    draw_min_tabs(g, ET, 4, app.eq_tab, col::ENC_MINT);
+    static const char* ET[5] = {"EQ", "DLY", "RVB", "MOD", "CHD"};
+    draw_min_tabs(g, ET, 5, app.eq_tab, col::ENC_MINT);
 
     char b0[10], b1[10], b2[10], b3[10];
     if (app.eq_tab == 0) {
@@ -2739,7 +2745,7 @@ static void draw_view_eq_fx(Canvas& g, const GrooveboxApp& app, uint32_t now_ms)
         g.draw_knob_min(1, "SIZE", b1, col::ENC_MINT);
         g.draw_knob_min(2, "SAT",  b2, col::ENC_WHITE);
         g.draw_knob_min(3, "OUT",  b3, col::ENC_CORAL);
-    } else {
+    } else if (app.eq_tab == 3) {
         /* TONE > MOD: Playful, Note-Reactive Surreal Visuals for all 6 Stereo FX!
          *   CHOR = Infinity-Mirror Side-Profile Heads   PHAS = UFO Abducting a Cow
          *   FLNG = Salon Hairdryer vs Sitting Dog       TREM = Spin-Cycle Washing Machine
@@ -3757,6 +3763,245 @@ static void draw_view_eq_fx(Canvas& g, const GrooveboxApp& app, uint32_t now_ms)
         g.draw_knob_min(1, lb1,   b1,           col::ENC_MINT);
         g.draw_knob_min(2, lb2,   b2,           col::ENC_WHITE);
         g.draw_knob_min(3, "MIX", b3,           col::ENC_CORAL);
+    } else {
+        /* 5th TONE Tab: Additive Global Chord & Arpeggiator (works on top of SYN, STR, SMP, WT, MLT, LAB!)
+         * Strict Color Map: CYAN(A)=TYPE (FN:VOIC), ORANGE(B)=KEY (FN:SCAL),
+         *                   PINK(C)=PLAY (FN:OCT), VIOLET(D)=RATE/STRM (FN:GATE) */
+        const bool retro = (app.settings.ui_style == STYLE_RETRO);
+        const ChordArpParams& ca = app.chord_arp;
+        const ChordArpTelemetry& tm = app.chord_arp_proc.telemetry();
+        const bool on      = (ca.enabled != 0u);
+        const bool is_drm  = (app.patch.engine == ENGINE_DRUM_SLICER);
+        const bool is_arp  = ChordArpProcessor::is_arp_mode(ca.play_mode);
+        const bool is_diat = ChordArpProcessor::is_diatonic_type(ca.type);
+        const int  pm      = (ca.play_mode < CAPLAY_COUNT) ? (int)ca.play_mode : 0;
+
+        /* Top Interactive Action Row (y=44): OK:ON/OFF | X:HOLD | Y:PLAY(+OCT) */
+        if (on && !is_drm) {
+            g.fill_rect(10, 42, 42, 12, col::ENC_BLUE);
+            g.text_center(31, 44, "ON", col::BLACK, 1);
+        } else if (is_drm && on) {
+            g.text(10, 44, "DRM BYP", col::DIM, 1);
+        } else {
+            g.text(10, 44, "OK:OFF", col::DIM, 1);
+        }
+
+        if (ca.hold) {
+            g.fill_rect(94, 42, 52, 12, col::AMBER);
+            g.text_center(120, 44, "HOLD", col::BLACK, 1);
+        } else {
+            g.text_center(120, 44, "X:HOLD", col::DIM, 1);
+        }
+
+        char y_tag[14] = {'Y', ':', '\0'};
+        const char* pnm = ChordArpProcessor::play_name(pm);
+        int yi = 2;
+        while (pnm[yi - 2] && yi < 8) { y_tag[yi] = pnm[yi - 2]; yi++; }
+        if (is_arp && ca.octaves > 1u) {
+            y_tag[yi++] = ' ';
+            y_tag[yi++] = (char)('0' + ca.octaves);
+            y_tag[yi++] = 'O';
+        }
+        y_tag[yi] = '\0';
+        g.text_right(230, 44, y_tag, on ? col::ENC_WHITE : col::DIM, 1);
+
+        /* Hero 2x Chord Name or Key/Scale/Type Preview (y=62..96) */
+        char hero[16];
+        bool has_live = on && !is_drm && tm.chord_cnt > 0u && tm.chord_name[0] && tm.chord_name[0] != '-';
+        if (has_live) {
+            int i = 0; while (tm.chord_name[i] && i < 14) { hero[i] = tm.chord_name[i]; i++; } hero[i] = '\0';
+        } else {
+            const char* kn = ChordArpProcessor::key_name((int)ca.root_key);
+            const char* tn = is_diat ? ChordArpProcessor::scale_name((int)ca.scale)
+                                     : ChordArpProcessor::type_name((int)ca.type);
+            int i = 0;
+            for (int j = 0; kn[j] && i < 4; j++) hero[i++] = kn[j];
+            hero[i++] = ' ';
+            for (int j = 0; tn[j] && i < 14; j++) hero[i++] = tn[j];
+            hero[i] = '\0';
+        }
+        g.text_center(120, 62, hero, has_live ? col::TEXT : (on ? col::MUTED : col::DIM), 2);
+
+        /* Subtle Info Line (y=98): Scale / Voicing / Rate or Target Engine */
+        {
+            char sub[30];
+            int i = 0;
+            const char* kn = ChordArpProcessor::key_name((int)ca.root_key);
+            const char* sc = ChordArpProcessor::scale_name((int)ca.scale);
+            const char* vn = ChordArpProcessor::voicing_name((int)ca.voicing);
+            for (int j = 0; kn[j] && i < 4; j++) sub[i++] = kn[j];
+            sub[i++] = ' ';
+            for (int j = 0; sc[j] && i < 10; j++) sub[i++] = sc[j];
+            sub[i++] = ' '; sub[i++] = '/'; sub[i++] = ' ';
+            for (int j = 0; vn[j] && i < 19; j++) sub[i++] = vn[j];
+            if (is_arp) {
+                sub[i++] = ' '; sub[i++] = '/'; sub[i++] = ' ';
+                const char* rn = ChordArpProcessor::rate_name((int)ca.rate_div);
+                for (int j = 0; rn[j] && i < 29; j++) sub[i++] = rn[j];
+            }
+            sub[i] = '\0';
+            g.text_center(120, 98, sub, col::MUTED, 1);
+        }
+
+        /* Play Pattern Contour Visualizer (y=114..170): clearly shows CHRD / STRM / UP / DOWN / UPDN / DNUP / RAND / CNVG! */
+        {
+            const int vx0 = 20, vw = 200, vy_top = 120, vy_bot = 166;
+            g.hline(vx0, vy_bot, vw, col::GRID);
+
+            /* Generate 8 representative contour heights [0..1] for the selected play mode */
+            float pts[8];
+            int n_pts = 6;
+            if (pm == CAPLAY_CHORD) {
+                n_pts = 4;
+                for (int i = 0; i < 4; i++) pts[i] = 0.25f + (float)i * 0.24f;
+            } else if (pm == CAPLAY_STRUM) {
+                n_pts = 5;
+                for (int i = 0; i < 5; i++) pts[i] = 0.12f + (float)i * 0.22f;
+            } else if (pm == CAPLAY_ARP_UP) {
+                n_pts = 6;
+                for (int i = 0; i < 6; i++) pts[i] = 0.10f + (float)i * 0.18f;
+            } else if (pm == CAPLAY_ARP_DOWN) {
+                n_pts = 6;
+                for (int i = 0; i < 6; i++) pts[i] = 1.00f - (float)i * 0.18f;
+            } else if (pm == CAPLAY_ARP_UPDOWN) {
+                n_pts = 7;
+                static const float UD[7] = {0.10f, 0.40f, 0.70f, 1.00f, 0.70f, 0.40f, 0.10f};
+                for (int i = 0; i < 7; i++) pts[i] = UD[i];
+            } else if (pm == CAPLAY_ARP_DOWNUP) {
+                n_pts = 7;
+                static const float DU[7] = {1.00f, 0.70f, 0.40f, 0.10f, 0.40f, 0.70f, 1.00f};
+                for (int i = 0; i < 7; i++) pts[i] = DU[i];
+            } else if (pm == CAPLAY_ARP_RAND) {
+                n_pts = 7;
+                static const float RD[7] = {0.22f, 0.88f, 0.42f, 0.96f, 0.15f, 0.68f, 0.35f};
+                for (int i = 0; i < 7; i++) pts[i] = RD[i];
+            } else { /* CNVG */
+                n_pts = 6;
+                static const float CV[6] = {0.10f, 1.00f, 0.28f, 0.82f, 0.46f, 0.64f};
+                for (int i = 0; i < 6; i++) pts[i] = CV[i];
+            }
+
+            int live_idx = -1;
+            if (has_live && tm.is_sounding) {
+                int tot = (tm.active_step_total > 0u) ? (int)tm.active_step_total : 1;
+                live_idx = ((int)tm.active_step_idx * n_pts) / tot;
+                if (live_idx >= n_pts) live_idx = n_pts - 1;
+            }
+
+            const uint16_t line_c = on ? col::ENC_WHITE : col::DIM;
+            const uint16_t node_c = on ? col::ENC_MINT  : col::GRID;
+            if (pm == CAPLAY_CHORD) {
+                /* Simultaneous block chord: stacked parallel horizontal voice bars pulsing together! */
+                for (int i = 0; i < n_pts; i++) {
+                    int by = vy_bot - (int)(pts[i] * (float)(vy_bot - vy_top));
+                    uint16_t bc = (has_live && tm.is_sounding) ? ((i == 0) ? col::ENC_BLUE : col::ENC_WHITE) : line_c;
+                    g.fill_rect(vx0 + 28, by - 2, vw - 56, 4, bc);
+                }
+            } else {
+                int px = 0, py = 0;
+                for (int i = 0; i < n_pts; i++) {
+                    int sx = vx0 + 10 + (i * (vw - 20)) / ((n_pts > 1) ? (n_pts - 1) : 1);
+                    int sy = vy_bot - (int)(pts[i] * (float)(vy_bot - vy_top));
+                    if (i > 0) {
+                        if (retro && on) g.line_glow(px, py, sx, sy, line_c, col::ENC_CORAL);
+                        else             g.line_thick(px, py, sx, sy, line_c);
+                    }
+                    px = sx; py = sy;
+                }
+                for (int i = 0; i < n_pts; i++) {
+                    int sx = vx0 + 10 + (i * (vw - 20)) / ((n_pts > 1) ? (n_pts - 1) : 1);
+                    int sy = vy_bot - (int)(pts[i] * (float)(vy_bot - vy_top));
+                    bool is_cur = (i == live_idx);
+                    g.fill_circle(sx, sy, is_cur ? 4 : 3, is_cur ? col::ENC_BLUE : node_c);
+                    if (is_cur) g.circle(sx, sy, 7, col::TEXT);
+                }
+            }
+        }
+
+        /* 3-Octave Mini Piano Keyboard (C3=48..C6=84): Orange=chord tones, Cyan=active arp note, top dots=in-scale keys! */
+        {
+            const int kx0 = 10, ky0 = 182, kw = 10, kh = 48, bkh = 28;
+            uint8_t key_role[37]; /* 0=off, 1=chord tone (Orange), 2=active sounding arp note (Cyan) */
+            for (int k = 0; k < 37; k++) key_role[k] = 0u;
+            if (has_live) {
+                for (int i = 0; i < (int)tm.pool_cnt && i < 16; i++) {
+                    int m = (int)tm.pool_notes[i];
+                    while (m < 48) m += 12;
+                    while (m > 84) m -= 12;
+                    int k = m - 48;
+                    if (key_role[k] < 1u) key_role[k] = 1u;
+                }
+                if (tm.active_note >= 12u) {
+                    int m = (int)tm.active_note;
+                    while (m < 48) m += 12;
+                    while (m > 84) m -= 12;
+                    key_role[m - 48] = 2u;
+                }
+            }
+
+            static const int8_t WHITE_SEMI[7] = {0, 2, 4, 5, 7, 9, 11};
+            static const int8_t BLACK_SEMI[5] = {1, 3, 6, 8, 10};
+            static const int8_t BLACK_SLOT[5] = {0, 1, 3, 4, 5};
+
+            for (int w = 0; w < 22; w++) {
+                int oct = w / 7, idx = w % 7;
+                int k = oct * 12 + WHITE_SEMI[idx];
+                int x = kx0 + w * kw;
+                uint8_t r = (k <= 36) ? key_role[k] : 0u;
+                uint16_t fill = (r == 2u) ? col::ENC_BLUE : ((r == 1u) ? col::ENC_MINT : col::BG);
+                g.fill_rect(x + 1, ky0 + 1, kw - 1, kh - 2, fill);
+                g.stroke_rect(x, ky0, kw + 1, kh, (r > 0u) ? col::TEXT : col::GRID);
+                /* Subtle scale-membership tick at bottom of key when in diatonic chord type */
+                if (is_diat && r == 0u && ChordArpProcessor::is_note_in_scale(k % 12, (int)ca.root_key, (int)ca.scale)) {
+                    g.fill_rect(x + 4, ky0 + kh - 5, 2, 2, col::DIM);
+                }
+            }
+            for (int oct = 0; oct < 3; oct++) {
+                for (int b = 0; b < 5; b++) {
+                    int k = oct * 12 + BLACK_SEMI[b];
+                    int wslot = oct * 7 + BLACK_SLOT[b];
+                    int x = kx0 + (wslot + 1) * kw - 3;
+                    uint8_t r = (k <= 36) ? key_role[k] : 0u;
+                    uint16_t fill = (r == 2u) ? col::ENC_BLUE : ((r == 1u) ? col::ENC_MINT : col::SURFACE2);
+                    g.fill_rect(x, ky0, 6, bkh, fill);
+                    g.stroke_rect(x, ky0, 6, bkh, (r > 0u) ? col::TEXT : col::DIM);
+                }
+            }
+        }
+
+        /* Clear on-screen FN secondary-layer hint right above the 4 knobs (y=252) */
+        if (app.fn_held) {
+            g.fill_rrect(22, 248, 196, 15, 3, col::ENC_CORAL);
+            g.text_center(120, 252, "FN: VOIC / SCAL / OCT / GATE", col::BLACK, 1);
+        } else {
+            g.draw_pill(22, 249, 22, 13, "FN", col::SURFACE2, col::ENC_CORAL, col::DIM);
+            g.text(49, 252, "VOIC / SCAL / OCT / GATE", col::MUTED, 1);
+        }
+
+        /* Bottom 4 Minimalist Knobs */
+        const char* k0_lbl = app.fn_held ? "VOIC" : "TYPE";
+        const char* k0_val = app.fn_held ? ChordArpProcessor::voicing_name((int)ca.voicing)
+                                         : ChordArpProcessor::type_name((int)ca.type);
+        const char* k1_lbl = app.fn_held ? "SCAL" : "KEY";
+        const char* k1_val = app.fn_held ? ChordArpProcessor::scale_name((int)ca.scale)
+                                         : ChordArpProcessor::key_name((int)ca.root_key);
+        const char* k2_lbl = app.fn_held ? "OCT"  : "PLAY";
+        char oct_s[4] = {(char)('0' + ca.octaves), 'O', '\0', '\0'};
+        const char* k2_val = app.fn_held ? oct_s : ChordArpProcessor::play_name(pm);
+
+        const char* k3_lbl = app.fn_held ? "GATE" : (is_arp ? "RATE" : "STRM");
+        if (app.fn_held) {
+            Canvas::fmt_pct(ca.gate, b3, sizeof(b3));
+        } else if (is_arp) {
+            const char* rn = ChordArpProcessor::rate_name((int)ca.rate_div);
+            int ri = 0; while (rn[ri] && ri < 7) { b3[ri] = rn[ri]; ri++; } b3[ri] = '\0';
+        } else {
+            Canvas::fmt_pct(ca.strum_amt, b3, sizeof(b3));
+        }
+        g.draw_knob_min(0, k0_lbl, k0_val, col::ENC_BLUE);
+        g.draw_knob_min(1, k1_lbl, k1_val, col::ENC_MINT);
+        g.draw_knob_min(2, k2_lbl, k2_val, col::ENC_WHITE);
+        g.draw_knob_min(3, k3_lbl, b3,     col::ENC_CORAL);
     }
 }
 
