@@ -290,43 +290,6 @@
         max-inline-size: 64ch;
       }
 
-      .people-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
-        gap: 1rem;
-      }
-
-      .credit-card {
-        border: 1px solid color-mix(in oklab, var(--grid) 65%, var(--bg));
-        border-radius: 8px;
-        padding: 1.15rem 1.25rem;
-        background-color: color-mix(in oklab, var(--surface) 75%, var(--bg));
-        display: flex;
-        flex-direction: column;
-        gap: 0.45rem;
-      }
-
-      .credit-role {
-        font-family: var(--font-mono);
-        font-size: 0.72rem;
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-        color: var(--accent);
-      }
-
-      .credit-name {
-        font-family: var(--font-display);
-        font-size: 1.35rem;
-        font-weight: 400;
-        letter-spacing: 0.11em;
-        color: var(--text);
-      }
-
-      .credit-note {
-        font-size: 0.88rem;
-        color: var(--muted);
-      }
-
       .inline-link {
         color: var(--enc-a);
         text-decoration: underline;
@@ -445,14 +408,6 @@
         }
       }
 
-      .note-line {
-        font-size: 0.86rem;
-        color: var(--dim);
-        border-inline-start: 2px solid var(--accent);
-        padding-inline-start: 0.85rem;
-        max-inline-size: 64ch;
-      }
-
       .site-footer {
         padding-block: 1.5rem 2.5rem;
         border-block-start: 1px solid color-mix(in oklab, var(--grid) 40%, var(--bg));
@@ -474,7 +429,6 @@
         --accent: Highlight;
       }
 
-      .credit-card,
       .release-link,
       .lic-tag {
         border: 1px solid CanvasText;
@@ -513,40 +467,6 @@
 
   <main id="main-content" tabindex="-1" class="content-shell credits-main">
     <h1 class="page-title">CREDITS</h1>
-
-    <!-- PEOPLE & HARDWARE -->
-    <section class="credits-section" data-accent="cyan">
-      <div class="sec-head">
-        <span class="sec-dot" aria-hidden="true"></span>
-        <h2 class="sec-title">PEOPLE &amp; HARDWARE</h2>
-      </div>
-
-      <div class="people-grid">
-        <article class="credit-card" data-accent="cyan">
-          <span class="credit-role">Creator &amp; Firmware</span>
-          <h3 class="credit-name">WILLIAM CHOI-KIM</h3>
-          <p class="credit-note">
-            Reverse engineering, bare-metal TMS320C6748 drivers, DSP engines, retrofuture TFT UI, desktop simulator, and documentation.
-          </p>
-        </article>
-
-        <article class="credit-card" data-accent="orange">
-          <span class="credit-role">Hardware Platform</span>
-          <h3 class="credit-name">SONICWARE</h3>
-          <p class="credit-note">
-            Creators of the <a href="https://sonicware.jp/pages/elz_1-play" class="inline-link">ELZ_1 play</a> synthesizer. EP1 OS is an independent drop-in firmware replacement and is not affiliated with Sonicware.
-          </p>
-        </article>
-
-        <article class="credit-card" data-accent="pink">
-          <span class="credit-role">Special Thanks</span>
-          <h3 class="credit-name">STEFANO VINCI</h3>
-          <p class="credit-note">
-            Thank you for supporting the project and sharing the feedback and sound design ideas behind the velocity-layered SD/SFZ multisampler, Open-XY / Braids macro engines, and expanded modulation effects bus.
-          </p>
-        </article>
-      </div>
-    </section>
 
     <!-- OPEN-SOURCE PROJECTS, SPECIFICATIONS & DSP INSPIRATION -->
     <section class="credits-section" data-accent="violet">
@@ -645,10 +565,6 @@
           </tbody>
         </table>
       </div>
-
-      <p class="note-line">
-        On hardware, press <code>OK</code> on the <strong>SETUP</strong> screen (Button 5) at any time to view the built-in Credits card. EP1 OS bundles zero proprietary Sonicware or Waldorf wavetable ROMs—stock wavetables are loaded at runtime only when you place Sonicware's own update files on your SD card.
-      </p>
     </section>
   </main>
 
