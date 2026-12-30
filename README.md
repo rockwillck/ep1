@@ -5,7 +5,7 @@ It changes the ELZ_1 Play from an experimental synthesizer to a more conventiona
 
 A full manual and set of all views is available on the [site](https://ep1.choi.kim).
 
-> **Download:** [**EP1 OS Beta Release (`ELZ_1.play.zip`)**](https://github.com/rockwillck/ep1/releases)
+> **Download:** [**EP1 OS Beta Release (`ELZ_1.play.zip`)**](https://github.com/rockwillck/ep1/releases) · **Support:** [**Buy Me a Coffee**](https://buymeacoffee.com/williamck)
 
 ![EP1 OS Views](site/ep1-views-grid.png)
 
