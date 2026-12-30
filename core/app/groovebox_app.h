@@ -209,6 +209,8 @@ public:
     uint8_t        mlt_target_vel      = 96u;  /* Target velocity for instant FN zone arm toggling on MLT */
     uint8_t        mlt_rec_layer       = 1u;   /* 1=1Z, 2=2Z, 3=3Z, 4=4Z stacked velocity zones */
     bool           tape_started_by_mlt = false;
+    bool           chord_hold          = false;/* Chord Machine Hold / Latch toggle (OK on CHD) */
+    int8_t         chord_latched_note  = -1;   /* Active latched root MIDI note while chord_hold ON */
     char           toast_msg[40];
     uint32_t       toast_until_ms = 0;
     char           hw_diag_line1[40];

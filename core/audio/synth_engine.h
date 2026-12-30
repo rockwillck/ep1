@@ -5,6 +5,7 @@
 #include "dsp_math.h"
 #include "multisample_bank.h"
 #include "macro_engine.h"
+#include "chord_engine.h"
 
 namespace elz {
 
@@ -144,6 +145,7 @@ struct InstrumentPatch {
         WavetableParams wt_p;
         MultiParams     multi_p;
         MacroParams     macro_p;
+        ChordParams     chord_p;
     };
     float           master_gain = 0.78f;
 
@@ -151,6 +153,7 @@ struct InstrumentPatch {
     void init_wavetable_defaults();
     void init_multisample_defaults();
     void init_macro_defaults();
+    void init_chord_defaults();
 };
 
 /* Shared Sample Buffer (Melodic Sampler & Drum Slicer, mono 48 kHz int16 up to 16 sec = 768k samples) */
@@ -276,6 +279,9 @@ private:
 
         /* Open-XY / Mutable Macro Machine voice state */
         MacroVoiceState macro_st;
+
+        /* Dedicated Chord Machine voice state (up to 8 stereo strummed tones!) */
+        ChordVoiceState chord_st;
     };
 
     Voice        voices_[SYNTH_MAX_VOICES];

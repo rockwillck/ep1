@@ -90,6 +90,7 @@ enum EngineType : uint8_t {
     ENGINE_WAVETABLE,    /* 99-Table Morphing Wavetable (Stock + Xfer Serum WAV) */
     ENGINE_MULTISAMPLE,  /* Velocity-Layered SD / SFZ Multisampler (16 MiB DDR2) */
     ENGINE_MACRO,        /* Open-XY / Mutable Instruments-Inspired Macro Machines */
+    ENGINE_CHORD,        /* Polyphonic Chord Machine (Nopia / Orchid Inspired) */
     ENGINE_COUNT
 };
 

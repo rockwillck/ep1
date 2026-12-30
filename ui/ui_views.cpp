@@ -3,6 +3,7 @@
 #include "../core/audio/wavetable_bank.h"
 #include "../core/audio/multisample_bank.h"
 #include "../core/audio/macro_engine.h"
+#include "../core/audio/chord_engine.h"
 #include <math.h>
 
 namespace elz {
@@ -11,7 +12,7 @@ namespace ui {
 static const char* WAVE_NAMES[WAVE_COUNT]      = {"SINE", "TRI", "SAW", "SQR", "SUB", "NOISE"};
 static const char* MOD_NAMES[MOD_TARGET_COUNT] = {"CUT", "RES", "PCH", "SHP", "LYB", "PAN"};
 static const char* LFO_NAMES[LFO_COUNT]        = {"SIN", "TRI", "SAW", "SQR"};
-static const char* ENG_SHORT[ENGINE_COUNT]     = {"SYN", "STR", "SMP", "DRM", "WT", "MLT", "LAB"};
+static const char* ENG_SHORT[ENGINE_COUNT]     = {"SYN", "STR", "SMP", "DRM", "WT", "MLT", "LAB", "CHD"};
 
 /* Whisper-minimal top status strip floating directly on pure #000000 black */
 static void draw_minimal_header(Canvas& g, const GrooveboxApp& app, const char* title, uint32_t now_ms) {
@@ -86,7 +87,7 @@ static void draw_minimal_header(Canvas& g, const GrooveboxApp& app, const char* 
 
 /* Bare minimal tab strip floating on pure #000000 black (no underlines!) */
 static void draw_min_tabs(Canvas& g, const char* const* labels, int count, int active, uint16_t accent) {
-    int pad = (count >= 6) ? 6 : 10;
+    int pad = (count >= 8) ? 4 : ((count >= 6) ? 6 : 10);
     int slot_w = (LCD_W - pad * 2) / count;
     for (int i = 0; i < count; i++) {
         int cx = pad + i * slot_w + slot_w / 2;
@@ -1064,6 +1065,226 @@ static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         g.draw_knob_min(2, "TIMB", b2, col::ENC_WHITE);
         g.draw_knob_min(3, "MRPH", b3, col::ENC_CORAL);
 
+    } else if (app.patch.engine == ENGINE_CHORD) {
+        /* Dedicated Polyphonic Chord Machine (Nopia / Orchid Inspired)!
+         * Strict Color Map: CYAN(A)=KEY/QUAL, ORANGE(B)=EXT (FN:SCAL), PINK(C)=VOIC, VIOLET(D)=STRM */
+        const bool retro = (app.settings.ui_style == STYLE_RETRO);
+        const ChordParams& cp = app.patch.chord_p;
+        const ChordTelemetry& tm = ChordEngine::telemetry();
+        const int cmode = (cp.mode < CHORD_MODE_COUNT) ? (int)cp.mode : 0;
+        const int cstrm = (cp.strum_style < CSTRUM_COUNT) ? (int)cp.strum_style : 0;
+        const int cvoic = (cp.voicing < CVOIC_COUNT) ? (int)cp.voicing : 0;
+        const int csnd  = (cp.sound_model < CSND_COUNT) ? (int)cp.sound_model : 0;
+        const float live = app.sound.last_env_value();
+
+        /* Top Mode / Hold / Strum Interactive Strip (y=44) */
+        const uint16_t mode_col = (cmode == CHORD_MODE_DIATONIC) ? col::ENC_BLUE
+                                : ((cmode == CHORD_MODE_FREE) ? col::ENC_MINT : col::ENC_WHITE);
+        char m_tag[10] = {'X', ':', '\0'};
+        const char* mn = ChordEngine::mode_name(cmode);
+        for (int i = 0; mn[i] && i < 6; i++) { m_tag[2 + i] = mn[i]; m_tag[3 + i] = '\0'; }
+        g.text(10, 44, m_tag, mode_col, 1);
+
+        if (app.chord_hold) {
+            g.fill_rect(95, 42, 50, 12, col::AMBER);
+            g.text_center(120, 44, "HOLD", col::BLACK, 1);
+        } else {
+            g.text_center(120, 44, "OK:HOLD", col::DIM, 1);
+        }
+
+        char y_tag[10] = {'Y', ':', '\0'};
+        const char* sn = ChordEngine::strum_name(cstrm);
+        for (int i = 0; sn[i] && i < 6; i++) { y_tag[2 + i] = sn[i]; y_tag[3 + i] = '\0'; }
+        g.text_right(230, 44, y_tag, col::ENC_CORAL, 1);
+
+        /* Hero 2x Chord Symbol Readout (live played chord or current key/scale/quality preview!) */
+        char hero[16];
+        bool has_live_chord = (tm.tone_count > 0u && tm.chord_name[0] && tm.chord_name[0] != '-');
+        if (has_live_chord) {
+            int i = 0; while (tm.chord_name[i] && i < 14) { hero[i] = tm.chord_name[i]; i++; } hero[i] = '\0';
+        } else if (cmode == CHORD_MODE_DIATONIC) {
+            const char* kn = ChordEngine::key_name((int)cp.root_key);
+            const char* sc = ChordEngine::scale_name((int)cp.scale);
+            int i = 0;
+            for (int j = 0; kn[j] && i < 5; j++) hero[i++] = kn[j];
+            hero[i++] = ' ';
+            for (int j = 0; sc[j] && i < 14; j++) hero[i++] = sc[j];
+            hero[i] = '\0';
+        } else {
+            const char* qn = ChordEngine::quality_name((int)cp.root_key);
+            int i = 0; while (qn[i] && i < 14) { hero[i] = qn[i]; i++; } hero[i] = '\0';
+        }
+        g.text_center(120, 66, hero, has_live_chord ? col::TEXT : col::MUTED, 2);
+
+        /* Concise Sub-Caption: Scale + Sound Model (or Split Left/Right guide in SPLT mode!) */
+        char sub[28];
+        if (cmode == CHORD_MODE_SPLIT) {
+            const char* sq = tm.split_custom_active ? ChordEngine::quality_name((int)tm.split_qual_override)
+                                                    : ChordEngine::quality_name((int)cp.root_key);
+            const char* se = tm.split_custom_active ? ChordEngine::extension_name((int)tm.split_ext_override)
+                                                    : ChordEngine::extension_name((int)cp.extension);
+            int i = 0;
+            const char* pfx = "L:";
+            while (*pfx) sub[i++] = *pfx++;
+            for (int j = 0; sq[j] && i < 12; j++) sub[i++] = sq[j];
+            sub[i++] = '+';
+            for (int j = 0; se[j] && i < 20; j++) sub[i++] = se[j];
+            const char* sfx = " R:KEY";
+            while (*sfx && i < 27) sub[i++] = *sfx++;
+            sub[i] = '\0';
+        } else {
+            int i = 0;
+            if (cmode == CHORD_MODE_DIATONIC) {
+                const char* kn = ChordEngine::key_name((int)cp.root_key);
+                const char* sc = ChordEngine::scale_name((int)cp.scale);
+                for (int j = 0; kn[j] && i < 4; j++) sub[i++] = kn[j];
+                sub[i++] = ' ';
+                for (int j = 0; sc[j] && i < 10; j++) sub[i++] = sc[j];
+                sub[i++] = ' '; sub[i++] = '/'; sub[i++] = ' ';
+            }
+            const char* smn = ChordEngine::sound_name(csnd);
+            for (int j = 0; smn[j] && i < 27; j++) sub[i++] = smn[j];
+            sub[i] = '\0';
+        }
+        g.text_center(120, 102, sub, col::MUTED, 1);
+
+        /* Luminous Curved Strum Harmonic Arc (y=120..174) */
+        const int arc_x0 = 24, arc_w = 192, arc_y_base = 166;
+        const float arc_h = 34.0f + cp.strum_amt * 10.0f;
+        {
+            int px = arc_x0, py = arc_y_base;
+            for (int s = 1; s <= 24; s++) {
+                float u = (float)s / 24.0f;
+                int sx = arc_x0 + (int)(u * (float)arc_w);
+                int sy = arc_y_base - (int)(sinf(u * dsp::PI) * arc_h);
+                g.line(px, py, sx, sy, col::GRID);
+                px = sx; py = sy;
+            }
+        }
+
+        const int nt = (tm.tone_count > 0u && tm.tone_count <= (uint8_t)CHORD_MAX_TONES)
+                     ? (int)tm.tone_count : 4;
+        int nx[CHORD_MAX_TONES], ny[CHORD_MAX_TONES];
+        for (int i = 0; i < nt; i++) {
+            float u = (nt > 1) ? ((float)i / (float)(nt - 1)) : 0.5f;
+            nx[i] = arc_x0 + (int)(u * (float)arc_w);
+            ny[i] = arc_y_base - (int)(sinf(u * dsp::PI) * arc_h);
+        }
+        if (has_live_chord) {
+            for (int i = 1; i < nt; i++) {
+                uint16_t lc = (i <= (int)tm.core_count) ? col::ENC_MINT : col::ENC_WHITE;
+                if (retro) g.line_glow(nx[i - 1], ny[i - 1], nx[i], ny[i], lc, col::ENC_CORAL);
+                else       g.line_thick(nx[i - 1], ny[i - 1], nx[i], ny[i], lc);
+            }
+        }
+        for (int i = 0; i < nt; i++) {
+            uint16_t nc = (i == 0) ? col::ENC_BLUE
+                        : ((i <= (int)tm.core_count) ? col::ENC_MINT : col::ENC_WHITE);
+            if (!has_live_chord) nc = col::DIM;
+            int rad = (i == 0) ? 4 : 3;
+            g.fill_circle(nx[i], ny[i], rad, nc);
+            if (has_live_chord && live > 0.04f && i == (int)tm.active_strum_idx) {
+                g.circle(nx[i], ny[i], rad + 4, col::TEXT);
+            }
+        }
+        /* Subtle Strum Direction Chevron under center of arc (y=160) */
+        {
+            const int ay = 162;
+            uint16_t ac = (cstrm == CSTRUM_BLOCK) ? col::DIM : col::ENC_CORAL;
+            if (cstrm == CSTRUM_UP) {
+                g.hline(108, ay, 24, ac);
+                g.line(108, ay, 113, ay - 3, ac);
+                g.line(108, ay, 113, ay + 3, ac);
+            } else if (cstrm == CSTRUM_ALT) {
+                g.hline(106, ay, 28, ac);
+                g.line(106, ay, 111, ay - 3, ac); g.line(106, ay, 111, ay + 3, ac);
+                g.line(134, ay, 129, ay - 3, ac); g.line(134, ay, 129, ay + 3, ac);
+            } else if (cstrm == CSTRUM_HARP) {
+                g.line(106, ay + 3, 120, ay - 4, ac);
+                g.line(120, ay - 4, 134, ay + 3, ac);
+                g.line(112, ay + 3, 120, ay - 1, ac);
+                g.line(120, ay - 1, 128, ay + 3, ac);
+            } else if (cstrm == CSTRUM_BLOCK) {
+                g.vline(114, ay - 3, 7, ac);
+                g.vline(120, ay - 3, 7, ac);
+                g.vline(126, ay - 3, 7, ac);
+            } else {
+                g.hline(108, ay, 24, ac);
+                g.line(132, ay, 127, ay - 3, ac);
+                g.line(132, ay, 127, ay + 3, ac);
+            }
+        }
+
+        /* 3-Octave Color-Coded Mini Piano Keyboard (C3=48 .. C6=84: 22 white keys x 10 px = 220 px!) */
+        const int kx0 = 10, ky0 = 182, kw = 10, kh = 50, bkh = 30;
+        /* Classify each MIDI note in [48..84] -> 0=off, 1=bass(Cyan), 2=core(Orange), 3=ext/harp(Pink) */
+        uint8_t key_role[37];
+        for (int k = 0; k < 37; k++) key_role[k] = 0u;
+        if (has_live_chord) {
+            for (int i = 0; i < (int)tm.tone_count && i < CHORD_MAX_TONES; i++) {
+                int m = (int)tm.midi_notes[i];
+                while (m < 48) m += 12;
+                while (m > 84) m -= 12;
+                int k = m - 48;
+                uint8_t role = (i == 0) ? 1u : ((i <= (int)tm.core_count) ? 2u : 3u);
+                if (role > key_role[k]) key_role[k] = role;
+            }
+        }
+
+        static const int8_t WHITE_SEMI[7] = {0, 2, 4, 5, 7, 9, 11};
+        static const int8_t BLACK_SEMI[5] = {1, 3, 6, 8, 10};
+        static const int8_t BLACK_SLOT[5] = {0, 1, 3, 4, 5};
+
+        /* In SPLT mode, highlight left-hand C3..B3 modifier octave with a crisp Hot Pink rail! */
+        if (cmode == CHORD_MODE_SPLIT) {
+            g.fill_rect(kx0, ky0 - 4, 7 * kw, 2, col::ENC_WHITE);
+        }
+
+        /* Draw 22 white keys */
+        for (int w = 0; w < 22; w++) {
+            int oct = w / 7;
+            int idx = w % 7;
+            int k = oct * 12 + WHITE_SEMI[idx];
+            int x = kx0 + w * kw;
+            uint8_t r = (k <= 36) ? key_role[k] : 0u;
+            uint16_t fill = (r == 1u) ? col::ENC_BLUE
+                          : ((r == 2u) ? col::ENC_MINT : ((r == 3u) ? col::ENC_WHITE : col::BG));
+            g.fill_rect(x + 1, ky0 + 1, kw - 1, kh - 2, fill);
+            g.stroke_rect(x, ky0, kw + 1, kh, (r > 0u) ? col::TEXT : col::GRID);
+        }
+        /* Draw 15 black keys on top */
+        for (int oct = 0; oct < 3; oct++) {
+            for (int b = 0; b < 5; b++) {
+                int k = oct * 12 + BLACK_SEMI[b];
+                int wslot = oct * 7 + BLACK_SLOT[b];
+                int x = kx0 + (wslot + 1) * kw - 3;
+                uint8_t r = (k <= 36) ? key_role[k] : 0u;
+                uint16_t fill = (r == 1u) ? col::ENC_BLUE
+                              : ((r == 2u) ? col::ENC_MINT : ((r == 3u) ? col::ENC_WHITE : col::SURFACE2));
+                g.fill_rect(x, ky0, 6, bkh, fill);
+                g.stroke_rect(x, ky0, 6, bkh, (r > 0u) ? col::TEXT : col::DIM);
+            }
+        }
+
+        /* Bottom 4 Minimalist Knobs */
+        const char* k0_val = (cmode == CHORD_MODE_DIATONIC)
+                           ? ChordEngine::key_name((int)cp.root_key)
+                           : ChordEngine::quality_name((int)cp.root_key);
+        const char* k1_lbl = (app.fn_held && cmode == CHORD_MODE_DIATONIC) ? "SCAL" : "EXT";
+        const char* k1_val = (app.fn_held && cmode == CHORD_MODE_DIATONIC)
+                           ? ChordEngine::scale_name((int)cp.scale)
+                           : ChordEngine::extension_name((int)cp.extension);
+        const char* k2_val = ChordEngine::voicing_name(cvoic);
+        if (cstrm == CSTRUM_BLOCK) {
+            b3[0] = 'B'; b3[1] = 'L'; b3[2] = 'K'; b3[3] = '\0';
+        } else {
+            Canvas::fmt_pct(cp.strum_amt, b3, sizeof(b3));
+        }
+        g.draw_knob_min(0, (cmode == CHORD_MODE_DIATONIC) ? "KEY" : "QUAL", k0_val, col::ENC_BLUE);
+        g.draw_knob_min(1, k1_lbl, k1_val, col::ENC_MINT);
+        g.draw_knob_min(2, "VOIC", k2_val, col::ENC_WHITE);
+        g.draw_knob_min(3, "STRM", b3,     col::ENC_CORAL);
+
     } else {
         /* Melodic Sampler or Drum Slicer — strict color map:
          * SMP: BLUE=STRT, MINT=END, WHITE=TUNE, CORAL=LOOP
@@ -1585,6 +1806,92 @@ static void draw_view_layers(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         g.draw_knob_min(1, app.fn_held ? "SEMI" : "OCT", b1, col::ENC_MINT);
         g.draw_knob_min(2, "SPRD", b2, col::ENC_WHITE);
         g.draw_knob_min(3, "COLR", b3, col::ENC_CORAL);
+        return;
+    }
+    if (app.patch.engine == ENGINE_CHORD) {
+        /* Dedicated Sound Model, Bass Foundation, Stereo Fan & Warmth View for Chord Machine!
+         * Strict Color Map: CYAN(A)=SND, ORANGE(B)=BASS (FN:OCT), PINK(C)=SPRD, VIOLET(D)=WARM */
+        draw_minimal_header(g, app, "CHD VOICE", now_ms);
+        const bool retro = (app.settings.ui_style == STYLE_RETRO);
+        const ChordParams& cp = app.patch.chord_p;
+        const int snd = (cp.sound_model < CSND_COUNT) ? (int)cp.sound_model : 0;
+        const float bass = dsp::clampf(cp.bass_level, 0.0f, 1.0f);
+        const float sprd = dsp::clampf(cp.spread,     0.0f, 1.0f);
+        const float warm = dsp::clampf(cp.warmth,     0.0f, 1.0f);
+        const float t_s  = (float)now_ms * 0.001f;
+
+        char hdr[24];
+        hdr[0] = '0'; hdr[1] = (char)('1' + snd); hdr[2] = ' ';
+        const char* snm = ChordEngine::sound_name(snd);
+        int hi = 3;
+        while (snm[hi - 3] && hi < 22) { hdr[hi] = snm[hi - 3]; hi++; }
+        hdr[hi] = '\0';
+        g.text_center(120, 26, hdr, col::ENC_BLUE, 1);
+
+        /* 6-dot sound model carousel indicator */
+        for (int k = 0; k < CSND_COUNT; k++) {
+            int dx = 85 + k * 14;
+            if (k == snd) g.fill_circle(dx, 46, 3, col::ENC_BLUE);
+            else          g.circle(dx, 46, 2, col::DIM);
+        }
+
+        /* Stereo Voice Fan & Warmth Bloom Scope (y=62..196) */
+        const int ox = 16, ow = 208, mid = 132;
+        int rail = 56 - (int)(warm * 20.0f);
+        g.hline(ox, mid - rail, ow, (warm > 0.05f) ? col::ENC_CORAL : col::GRID);
+        g.hline(ox, mid + rail, ow, (warm > 0.05f) ? col::ENC_CORAL : col::GRID);
+        g.hline(ox, mid, ow, col::GRID);
+
+        float scope[96];
+        app.sound.copy_scope(scope);
+        bool live = false;
+        for (int i = 0; i < 96; i++) if (scope[i] > 0.015f || scope[i] < -0.015f) { live = true; break; }
+
+        /* 4-voice fanned chord ribbons spreading symmetrically with SPRD (PINK) */
+        const float fan_span = 4.0f + sprd * 34.0f;
+        for (int v = 0; v < 4; v++) {
+            float u_v = ((float)v / 3.0f) * 2.0f - 1.0f; /* -1 .. +1 */
+            int dy = (int)(u_v * fan_span * 0.55f);
+            uint16_t vc = (v == 1 || v == 2) ? col::ENC_WHITE : col::ENC_BLUE;
+            float harm = (snd == CSND_GLASS_BELL) ? 3.5f
+                       : ((snd == CSND_NYLON_HARP) ? 2.8f
+                       : ((snd == CSND_NEO_ORGAN) ? 2.2f : 1.6f));
+            int px = ox, py = mid + dy;
+            for (int i = 0; i <= 56; i++) {
+                float u = (float)i / 56.0f;
+                float w = live ? dsp::clampf(scope[(i * 95) / 56], -1.0f, 1.0f)
+                               : (sinf(u * dsp::TWO_PI * (harm + (float)v * 0.35f) + t_s * (0.9f + (float)v * 0.25f)) *
+                                  (0.75f + 0.25f * sinf(u * dsp::PI)));
+                int sx = ox + (i * ow) / 56;
+                int sy = mid + dy - (int)(w * (20.0f + warm * 10.0f));
+                if (i > 0) {
+                    if (v == 1 && retro) g.line_glow(px, py, sx, sy, vc, col::ENC_CORAL);
+                    else                 g.line(px, py, sx, sy, vc);
+                }
+                px = sx; py = sy;
+            }
+        }
+
+        /* Dedicated -1 OCT Bass Root Foundation Bar (ORANGE = B:BASS, y=208..232) */
+        g.text(16, 204, "-1 OCT BASS", (bass > 0.04f) ? col::ENC_MINT : col::DIM, 1);
+        if (cp.octave != 0) {
+            char ob[8] = {'O', 'C', 'T', (cp.octave > 0) ? '+' : '-', (char)('0' + (cp.octave > 0 ? cp.octave : -cp.octave)), '\0'};
+            g.text_right(224, 204, ob, col::ENC_MINT, 1);
+        }
+        g.stroke_rect(16, 218, 208, 12, col::GRID);
+        int bw = (int)(bass * 204.0f);
+        if (bw > 0) g.fill_rect(18, 220, bw, 8, col::ENC_MINT);
+
+        char b0[10], b1[10], b2[10], b3[10];
+        b0[0] = '0'; b0[1] = (char)('1' + snd); b0[2] = '\0';
+        if (app.fn_held) Canvas::fmt_signed(cp.octave, b1, sizeof(b1));
+        else             Canvas::fmt_pct(bass, b1, sizeof(b1));
+        Canvas::fmt_pct(sprd, b2, sizeof(b2));
+        Canvas::fmt_pct(warm, b3, sizeof(b3));
+        g.draw_knob_min(0, "SND",  b0, col::ENC_BLUE);
+        g.draw_knob_min(1, app.fn_held ? "OCT" : "BASS", b1, col::ENC_MINT);
+        g.draw_knob_min(2, "SPRD", b2, col::ENC_WHITE);
+        g.draw_knob_min(3, "WARM", b3, col::ENC_CORAL);
         return;
     }
 
