@@ -874,7 +874,7 @@ python platform/desktop/build_sim.py</code></pre>
             </tr>
             <tr>
               <th scope="row"><kbd>FN</kbd> + any knob</th>
-              <td>Fine adjustment (quarter-size steps), or reaches secondary parameters marked on screen.</td>
+              <td>Fine adjustment (quarter-size steps), or reaches secondary parameters marked on screen. The <kbd>FN</kbd> button lights up on views that have <code>FN</code> shortcuts.</td>
             </tr>
             <tr>
               <th scope="row"><kbd>OCT -</kbd> / <kbd>OCT +</kbd></th>
@@ -1076,6 +1076,19 @@ python platform/desktop/build_sim.py</code></pre>
             <li><kbd class="k-d">D</kbd><span>Mid freq / Tape sat / Out / Mod wet mix</span></li>
           </ul>
         </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">TONE · CHD (CHORD + ARP)</h3>
+            <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 7 (Tone / FX)" title="Button 7 · Tone / FX"><svg aria-hidden="true"><use href="#elz-btn-7"/></svg></kbd></span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Chord type: <code>DIAT</code> / <code>DIA7</code> / <code>DIA9</code> + 13 fixed (<kbd>FN</kbd>+<kbd class="k-a">A</kbd> voicing: <code>AUTO</code>, <code>CLOS</code>, <code>INV1</code>, <code>INV2</code>, <code>OPEN</code>, <code>WIDE</code>)</span></li>
+            <li><kbd class="k-b">B</kbd><span>Key <code>C</code>–<code>B</code> (<kbd>FN</kbd>+<kbd class="k-b">B</kbd> scale: <code>MAJ</code>, <code>MIN</code>, <code>DOR</code>, <code>LYD</code>, <code>MIX</code>, <code>HMIN</code>, <code>PENT</code>, <code>NEO</code>)</span></li>
+            <li><kbd class="k-c">C</kbd><span>Play: <code>CHRD</code>, <code>STRM</code>, <code>UP</code>, <code>DOWN</code>, <code>UPDN</code>, <code>DNUP</code>, <code>RAND</code>, <code>CNVG</code> (<kbd>FN</kbd>+<kbd class="k-c">C</kbd> 1–3 oct)</span></li>
+            <li><kbd class="k-d">D</kbd><span>Arp rate (<code>1/4</code>–<code>1/32</code> BPM-synced) or Strum speed (<kbd>FN</kbd>+<kbd class="k-d">D</kbd> gate)</span></li>
+          </ul>
+        </article>
       </div>
 
       <h3 class="sub-title">SAMPLING</h3>
@@ -1112,6 +1125,10 @@ python platform/desktop/build_sim.py</code></pre>
             <tr>
               <th scope="row">Any key on DRM</th>
               <td>Selects that key's slice for editing on <kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd> or zoomed-in on <kbd class="k-sym" aria-label="Button 2 (Shape / Layer)" title="Button 2 · Shape / Layer"><svg aria-hidden="true"><use href="#elz-btn-2"/></svg></kbd>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>OK</kbd> / <kbd>X</kbd> / <kbd>Y</kbd> / <kbd>CLR</kbd> on <kbd class="k-sym" aria-label="Button 7 (Tone / FX)" title="Button 7 · Tone / FX"><svg aria-hidden="true"><use href="#elz-btn-7"/></svg></kbd> CHD</th>
+              <td>Additive chord &amp; arpeggiator across every melodic engine (<code>SYN</code>, <code>STR</code>, <code>SMP</code>, <code>WT</code>, <code>MLT</code>, <code>LAB</code>, and tape recording; automatically bypasses <code>DRM</code> and <code>SEQ</code>). <kbd>OK</kbd> toggles <code>CHD</code> on/off, <kbd>X</kbd> toggles hands-free <code>HOLD</code>, <kbd>Y</kbd> cycles Play Mode (<kbd>FN</kbd>+<kbd>Y</kbd> cycles 1–3 octaves), and <kbd>CLR</kbd> unlatches and silences held notes.</td>
             </tr>
           </tbody>
         </table>

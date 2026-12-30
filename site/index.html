@@ -792,7 +792,7 @@
     <section class="hero-band" aria-label="About EP1 OS and live loop demo">
       <div class="hero-copy">
         <p class="intro-copy">
-          Drop-in firmware replacement for the <a href="https://sonicware.jp/pages/elz_1-play">Sonicware ELZ_1 Play</a>, turning it into a groovebox with a 4-track tape looper with nondestructive fx modifiers, a full-featured sampler, velocity-layered SD/SFZ multisampler, 8-engine Synth Lab, wavetable synth, 3-layer synth, physical string engine, expanded stereo mod fx bus, and polyphonic endless sequencer.
+          Drop-in firmware replacement for the <a href="https://sonicware.jp/pages/elz_1-play">Sonicware ELZ_1 Play</a>, turning it into a groovebox with a 4-track tape looper with nondestructive fx modifiers, a full-featured sampler, velocity-layered SD/SFZ multisampler, 8-engine Synth Lab, wavetable synth, 3-layer synth, physical string engine, expanded stereo mod fx bus, additive chord &amp; arpeggiator, and polyphonic endless sequencer.
         </p>
         <div class="hero-actions">
           <a href="https://buymeacoffee.com/williamck" class="coffee-link">
@@ -835,10 +835,10 @@
         <button type="button" class="filter-btn" data-filter="tape" data-accent="red" aria-pressed="false">TAPE + SEQ</button>
         <button type="button" class="filter-btn" data-filter="system" data-accent="leaf" aria-pressed="false">SYSTEM</button>
       </div>
-      <p class="filter-count" id="filter-count" aria-live="polite">38 / 38 SCREENS</p>
+      <p class="filter-count" id="filter-count" aria-live="polite">39 / 39 SCREENS</p>
     </nav>
 
-    <section class="gallery-grid" id="gallery-grid" aria-label="All 38 EP1 OS views">
+    <section class="gallery-grid" id="gallery-grid" aria-label="All 39 EP1 OS views">
       <!-- 01-09: ENGINE -->
       <figure class="screen-card" data-group="engine" data-accent="cyan">
         <button type="button" class="screen-trigger" data-index="0" aria-label="Inspect ENGINE / SYNTH view">
@@ -1124,9 +1124,19 @@
         </figcaption>
       </figure>
 
+      <figure class="screen-card" data-group="tone" data-accent="cyan">
+        <button type="button" class="screen-trigger" data-index="28" aria-label="Inspect TONE / CHD view">
+          <img class="screen-img" src="./screens/28b-tone-chd.png" alt="TONE CHD additive chord and arpeggiator screen showing FMAJ9 with HOLD active, UPDN 2-octave contour, 3-octave keyboard highlights, and FN voicing/scale/oct/gate shortcuts" width="480" height="640" loading="lazy">
+        </button>
+        <figcaption class="screen-caption">
+          <span class="cap-name"><span class="cap-dot" aria-hidden="true"></span>TONE / CHD</span>
+          <span class="cap-hw">BTN 7</span>
+        </figcaption>
+      </figure>
+
       <!-- 29-31: TAPE & SEQUENCER -->
       <figure class="screen-card" data-group="tape" data-accent="cyan">
-        <button type="button" class="screen-trigger" data-index="28" aria-label="Inspect TAPE / PLAY view">
+        <button type="button" class="screen-trigger" data-index="29" aria-label="Inspect TAPE / PLAY view">
           <img class="screen-img" src="./screens/29-tape-play.png" alt="TAPE playback view with spinning orange and cyan cassette reels, four colored waveform lanes, and non-destructive FX SPACE overlay clip" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1136,7 +1146,7 @@
       </figure>
 
       <figure class="screen-card" data-group="tape" data-accent="red">
-        <button type="button" class="screen-trigger" data-index="29" aria-label="Inspect TAPE / REC view">
+        <button type="button" class="screen-trigger" data-index="30" aria-label="Inspect TAPE / REC view">
           <img class="screen-img" src="./screens/30-tape-rec.png" alt="TAPE recording view with glowing vivid red cassette reels, red playhead needle, and Track 2 armed for punch-in recording" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1146,7 +1156,7 @@
       </figure>
 
       <figure class="screen-card" data-group="tape" data-accent="white">
-        <button type="button" class="screen-trigger" data-index="30" aria-label="Inspect Endless Sequencer view">
+        <button type="button" class="screen-trigger" data-index="31" aria-label="Inspect Endless Sequencer view">
           <img class="screen-img" src="./screens/31-seq-endless.png" alt="Endless Sequencer polyphonic view featuring a giant smooth Bubbler One numeral 8, chord indicator dots, transpose badge, and articulated vs tied step strip" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1157,7 +1167,7 @@
 
       <!-- 32-40: LIBRARY, PROJECTS & SYSTEM -->
       <figure class="screen-card" data-group="system" data-accent="white">
-        <button type="button" class="screen-trigger" data-index="31" aria-label="Inspect MEM / PATCH view">
+        <button type="button" class="screen-trigger" data-index="32" aria-label="Inspect MEM / PATCH view">
           <img class="screen-img" src="./screens/32-mem-patch.png" alt="MEM PATCH library view listing 24 factory and user patches across all seven engines including Tame Phaser EP, Mellotron Tape, Braids Westcoast, and DX4 Poly Brass" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1167,7 +1177,7 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="orange">
-        <button type="button" class="screen-trigger" data-index="32" aria-label="Inspect MEM / SMP view">
+        <button type="button" class="screen-trigger" data-index="33" aria-label="Inspect MEM / SMP view">
           <img class="screen-img" src="./screens/33-mem-sample.png" alt="MEM SMP sample bank listing Demo Kit and SD-saved user WAV recordings with duration readouts" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1177,7 +1187,7 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="leaf">
-        <button type="button" class="screen-trigger" data-index="33" aria-label="Inspect MEM / RAM view">
+        <button type="button" class="screen-trigger" data-index="34" aria-label="Inspect MEM / RAM view">
           <img class="screen-img" src="./screens/34-mem-ram.png" alt="MEM RAM telemetry view displaying DDR2 tape pool, sample pool, and multisample pool usage bars, SD readiness, auto-save status, and power state" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1187,7 +1197,7 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="violet">
-        <button type="button" class="screen-trigger" data-index="34" aria-label="Inspect PROJECT Hub view">
+        <button type="button" class="screen-trigger" data-index="35" aria-label="Inspect PROJECT Hub view">
           <img class="screen-img" src="./screens/35-project-hub.png" alt="PROJECT hub view for NIGHT_TAPE displaying 118 BPM, four colored track usage dots, SD status, and project management actions" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1197,7 +1207,7 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="violet">
-        <button type="button" class="screen-trigger" data-index="35" aria-label="Inspect PROJECT / SWITCH view">
+        <button type="button" class="screen-trigger" data-index="36" aria-label="Inspect PROJECT / SWITCH view">
           <img class="screen-img" src="./screens/36-project-switch.png" alt="PROJECT SWITCH browser listing New Project and saved multi-track project slots with colored track dots" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1207,7 +1217,7 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="cyan">
-        <button type="button" class="screen-trigger" data-index="36" aria-label="Inspect SETUP view">
+        <button type="button" class="screen-trigger" data-index="37" aria-label="Inspect SETUP view">
           <img class="screen-img" src="./screens/37-setup.png" alt="SETUP view showing direct 5-encoder controls for Tempo, Aux/Mic gain, MIDI Channel, Velocity response curve preview, Auto Save, and OK:CREDITS shortcut" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1217,7 +1227,7 @@
       </figure>
 
       <figure class="screen-card" data-group="system" data-accent="amber">
-        <button type="button" class="screen-trigger" data-index="37" aria-label="Inspect METRONOME overlay">
+        <button type="button" class="screen-trigger" data-index="38" aria-label="Inspect METRONOME overlay">
           <img class="screen-img" src="./screens/38-popup-metronome.png" alt="METRONOME overlay floating over the Tape view with amber border and direct TYPE, A, B, C, D controls for Click, BPM, Count-in, Snap, and Volume" width="480" height="640" loading="lazy">
         </button>
         <figcaption class="screen-caption">
@@ -1264,7 +1274,7 @@
 
         <div class="lb-nav">
           <button type="button" class="lb-nav-btn" id="lb-prev" aria-label="Previous screen">← PREV</button>
-          <span class="lb-counter" id="lb-counter">01 / 38</span>
+          <span class="lb-counter" id="lb-counter">01 / 39</span>
           <button type="button" class="lb-nav-btn" id="lb-next" aria-label="Next screen">NEXT →</button>
         </div>
       </div>
@@ -1302,6 +1312,7 @@
         { title: "TONE / DLY GLOBE",  hw: "BTN 7 · TONE",     accent: "violet", src: "./screens/26-tone-delay-globe.png",knobs: ["MIX",   "MS",    "FDBK",  "SAT"],    desc: "Delay with tape saturation turned up to add warmth and grit to the repeats." },
         { title: "TONE / RVB",        hw: "BTN 7 · TONE",     accent: "orange", src: "./screens/27-tone-reverb.png",     knobs: ["RVB",   "SIZE",  "SAT",   "OUT"],    desc: "Stereo reverb with wet/dry mix, room size, tape saturation, and master output gain." },
         { title: "TONE / MOD FX",     hw: "BTN 7 · TONE",     accent: "cyan",   src: "./screens/28-tone-mod.png",        knobs: ["FX",    "RATE",  "DPTH",  "MIX"],    desc: "Stereo modulation and character effects bus with six processors: Juno Chorus, 4-stage Optical Phaser, Tape Flanger, Stereo Tremolo, Lo-Fi Crush, and Pedal Drive, saved per engine and patch." },
+        { title: "TONE / CHD",        hw: "BTN 7 · TONE",     accent: "cyan",   src: "./screens/28b-tone-chd.png",       knobs: ["TYPE",  "KEY",   "PLAY",  "RATE"],   desc: "Additive chord and arpeggiator processor that runs on top of every melodic engine (SYN, STR, SMP, WT, MLT, LAB) and tape recording while automatically bypassing DRM and SEQ. Pick diatonic or fixed chord types, key/scale (FN+B), voicing (FN+A), play mode (CHRD, STRM, UP, DOWN, UPDN, DNUP, RAND, CNVG), octaves (FN+C / FN+Y), BPM-synced rate or strum speed, and gate (FN+D), with OK to toggle ON/OFF and X for hands-free HOLD." },
         { title: "TAPE / PLAY + FX",  hw: "LOOP · TAPE",      accent: "cyan",   src: "./screens/29-tape-play.png",       knobs: ["MIX",   "TIM",   "FB",    "TON"],    desc: "4-track non-destructive tape recorder with clip splitting, copy/paste, per-clip speed/gain/pan, and timeline FX blocks (Speed, Vol, Grain, Filter, Crush, Space)." },
         { title: "TAPE / REC",        hw: "LOOP · RECORD",    accent: "red",    src: "./screens/30-tape-rec.png",        knobs: ["SPD",   "VOL",   "POS",   "LOOP"],   desc: "Punch-in or count-in recording onto any of the four tape tracks; releasing a held track button or tapping OK stops both recording and transport." },
         { title: "Endless Sequencer", hw: "PTN · SEQUENCER",  accent: "white",  src: "./screens/31-seq-endless.png",     knobs: ["RATE",  "SWNG",  "GATE",  "BPM"],    desc: "Polyphonic step sequencer—play notes or chords onto each step, extend notes with ties, add rests, and transpose live from the keyboard." },

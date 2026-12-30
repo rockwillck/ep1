@@ -77,6 +77,7 @@ GRID_META = [
     ("26-tone-delay-globe", "TONE / DLY GLOBE",  "violet"),
     ("27-tone-reverb",      "TONE / RVB",        "orange"),
     ("28-tone-mod",         "TONE / MOD FX",     "cyan"),
+    ("28b-tone-chd",        "TONE / CHD",        "cyan"),
     ("29-tape-play",        "TAPE / PLAY + FX",  "cyan"),
     ("30-tape-rec",         "TAPE / REC",        "red"),
     ("31-seq-endless",      "Endless Sequencer", "white"),
@@ -88,7 +89,6 @@ GRID_META = [
     ("37-setup",            "SETUP",             "cyan"),
     ("38-popup-metronome",  "METRONOME",         "amber"),
     ("39-popup-credits",    "CREDITS",           "cyan"),
-    ("40-shutdown",         "SHUTTING DOWN",     "cyan"),
 ]
 
 

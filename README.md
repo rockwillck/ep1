@@ -1,7 +1,7 @@
 # EP1 OS
 EP1 OS is a drop-in firmware replacement for the ELZ_1 Play.
 
-It changes the ELZ_1 Play from an experimental synthesizer to a more conventional groovebox or idea machine. EP1 OS features a four-track tape-style looper, an endless sequencer, a sample editor & drum slicer, a three-layer synthesizer, a physically-modeled string instrument, a wavetable engine (stock + Serum `.wav`), a velocity-layered SD/SFZ multisampler, an 8-engine Synth Lab (Open-XY/Braids), and an expanded stereo modulation FX bus.
+It changes the ELZ_1 Play from an experimental synthesizer to a more conventional groovebox or idea machine. EP1 OS features a four-track tape-style looper, an endless sequencer, a sample editor & drum slicer, a three-layer synthesizer, a physically-modeled string instrument, a wavetable engine (stock + Serum `.wav`), a velocity-layered SD/SFZ multisampler, an 8-engine Synth Lab (Open-XY/Braids), an expanded stereo modulation FX bus, and an additive global chord & arpeggiator (`TONE > CHD`).
 
 A full manual and set of all views is available on the [site](https://ep1.choi.kim).
 
@@ -80,7 +80,7 @@ Colors match the knobs: cyan moves with **A**, orange with **B**, pink with **C*
 | **1 – 7** | Jump to Engine, Shape/Layer, Motion, Filter, Setup, Project, or Tone/FX. The active button lights up. |
 | **LOOP / PTN / MEM** | Jump to the 4-track Tape recorder, Endless Sequencer, or Patch/Sample/RAM browser. |
 | **TYPE** or **+ / -** | Switches engines or sub-tabs on sound screens. On Tape, **TYPE** scrubs the playhead. |
-| **FN + any knob** | Fine adjustment (quarter-size steps), or reaches secondary parameters shown on screen. |
+| **FN + any knob** | Fine adjustment (quarter-size steps), or reaches secondary parameters shown on screen. The **FN** button lights up on views that have `FN` shortcuts. |
 | **OCT - / OCT +** | Shifts the keyboard from `-2` to `+2` octaves. LED colors: cyan (`-1`), blue (`-2`), yellow (`+1`), red (`+2`). |
 | **METRO** | Opens the Metronome popup. **TYPE** click on/off, **A** BPM, **B** count-in beats, **C** snap on/off, **D** volume. **PLAY** also toggles the click while open. |
 | **SAVE** | Saves whatever you're working on to SD: the project on Tape/Project/Sequencer, a sample on **MEM > SMP** (or **FN + SAVE** on Sampler/Drum), or the active patch everywhere else. |
@@ -113,6 +113,7 @@ Each of the seven engines (`SYN`, `STR`, `SMP`, `DRM`, `WT`, `MLT`, `LAB`) keeps
 | **TONE · DLY** | `7` | Mix | Time (ms) | Feedback | Sat (flat map → globe) |
 | **TONE · RVB** | `7` | Reverb mix | Room size | Tape sat | Master out |
 | **TONE · MOD** | `7` | FX type (`CHOR`, `PHAS`, `FLNG`, `TREM`, `CRSH`, `DRIV`) | Rate / SR / Tone | Depth / Bits / Gain | Wet mix |
+| **TONE · CHD** | `7` | Chord type: `DIAT` / `DIA7` / `DIA9` + 13 fixed qualities (**FN+A** voicing: `AUTO`, `CLOS`, `INV1`, `INV2`, `OPEN`, `WIDE`) | Key `C–B` (**FN+B** scale: `MAJ`, `MIN`, `DOR`, `LYD`, `MIX`, `HMIN`, `PENT`, `NEO`) | Play mode: `CHRD`, `STRM`, `UP`, `DOWN`, `UPDN`, `DNUP`, `RAND`, `CNVG` (**FN+C** 1–3 octaves) | Arp rate (`1/4`–`1/32` BPM-synced) or Strum speed (**FN+D** gate) |
 
 #### Sampling & shortcuts
 
@@ -124,6 +125,7 @@ Each of the seven engines (`SYN`, `STR`, `SMP`, `DRM`, `WT`, `MLT`, `LAB`) keeps
 | **Y** / **CLR** / **SAVE** on `1` MLT | **Y** cycles velocity zone count (`1Z` / `2Z` / `3Z` / `4Z`). **CLR** cancels recording or deletes the currently highlighted zone (**FN + CLR** clears all zones). **SAVE** names and writes permanent `INSTR.SFZ` + `.WAV`s to SD. |
 | **FN + TYPE** on `3` | Cycles the modulation destination (`CUT`, `RES`, `PCH`, `SHP`, `LYB`, `PAN`) on MOD or LFO. |
 | **Any key** on DRM | Selects that key's slice for editing on `1` or zoomed-in on `2`. |
+| **OK / X / Y / CLR** on `7` CHD | Additive chord & arpeggiator across every melodic engine (`SYN`, `STR`, `SMP`, `WT`, `MLT`, `LAB`, and tape recording; automatically bypasses `DRM` and `SEQ`). **OK** toggles `CHD` on/off, **X** toggles hands-free `HOLD`, **Y** cycles Play Mode (**FN + Y** cycles 1–3 octaves), and **CLR** unlatches & silences held notes. |
 
 ### Tape + FX
 
