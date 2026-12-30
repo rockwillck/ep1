@@ -3535,7 +3535,6 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
     if (octave <= -2) out.btn[BTN_OCT_DOWN] = {0,  0,  15};
     if (octave == +1) out.btn[BTN_OCT_UP]   = {15, 15, 0};
     if (octave >= +2) out.btn[BTN_OCT_UP]   = {15, 0,  0};
-    if (fn_held)      out.btn[BTN_FN]       = {15, 15, 15};
 
     /* 3. Modal Popups: light ONLY the exact buttons active inside the popup! */
     if (active_popup != POPUP_NONE) {
@@ -3574,6 +3573,7 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
         case VIEW_ENGINE:
             out.btn[BTN_MINUS] = {0, 5, 5};
             out.btn[BTN_PLUS]  = {0, 5, 5};
+            out.btn[BTN_FN]    = {5, 5, 10}; /* FN+knobs fine / WT bank / SMP save */
             if (patch.engine == ENGINE_MULTISAMPLE) {
                 const bool mrec = MultisampleBank::is_live_recording();
                 const int  marm = MultisampleBank::armed_zone_count();
@@ -3603,6 +3603,7 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
             break;
 
         case VIEW_LAYERS:
+            out.btn[BTN_FN] = {5, 5, 10}; /* FN+knobs semi / oct / detune / loop */
             if (patch.engine != ENGINE_STRING && patch.engine != ENGINE_SAMPLER) {
                 out.btn[BTN_MINUS] = {0, 5, 0};
                 out.btn[BTN_PLUS]  = {0, 5, 0};
@@ -3612,22 +3613,24 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
         case VIEW_MOD:
             out.btn[BTN_MINUS] = {5, 5, 0};
             out.btn[BTN_PLUS]  = {5, 5, 0};
+            out.btn[BTN_FN]    = {5, 5, 10}; /* FN+TYPE target / FN+A fine rate */
             break;
 
         case VIEW_FILTER:
             out.btn[BTN_MINUS] = {5, 0, 15};
             out.btn[BTN_PLUS]  = {5, 0, 15};
+            out.btn[BTN_FN]    = {5, 5, 10}; /* FN+knobs fine-tune */
             break;
 
         case VIEW_EQ_FX:
             out.btn[BTN_MINUS] = {0, 5, 5};
             out.btn[BTN_PLUS]  = {0, 5, 5};
+            out.btn[BTN_FN]    = {5, 5, 10}; /* FN+knobs fine-tune / CHD VOIC-SCAL-OCT-GATE */
             if (eq_tab == 4) {
                 out.btn[BTN_REC] = chord_arp.enabled ? LedRgb{0, 15, 10} : LedRgb{0, 5, 5};
                 out.btn[BTN_X]   = chord_arp.hold    ? LedRgb{15, 10, 0} : LedRgb{5, 5, 0};
                 out.btn[BTN_Y]   = (chord_arp.play_mode != CAPLAY_CHORD) ? LedRgb{10, 0, 15} : LedRgb{5, 0, 10};
-                out.btn[BTN_CLR] = (chord_arp.hold || chord_arp_proc.telemetry().is_sounding)
-                                 ? LedRgb{15, 0, 0} : LedRgb{5, 0, 0};
+                out.btn[BTN_CLR] = chord_arp.hold ? LedRgb{15, 0, 0} : LedRgb{5, 0, 0};
             }
             break;
 
@@ -3641,6 +3644,7 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
             out.btn[BTN_X]     = (tape.has_selection || tape.clipboard_has) ? LedRgb{0, 15, 15} : LedRgb{0, 5, 5};
             out.btn[BTN_Y]     = (tape.has_selection || tape.clipboard_has) ? LedRgb{15, 0, 15} : LedRgb{5, 5, 0};
             out.btn[BTN_CLR]   = (tape.fx_placing || tape.has_selection || tape.clipboard_has) ? LedRgb{15, 0, 0} : LedRgb{5, 0, 0};
+            out.btn[BTN_FN]    = {5, 5, 10}; /* FN+Scrub / Undo / Bounce / Cut / Export */
             out.btn[BTN_MINUS] = {5, 5, 5};
             out.btn[BTN_PLUS]  = {5, 5, 5};
             break;
@@ -3649,6 +3653,7 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
             out.btn[BTN_REC]  = seq.step_rec ? LedRgb{15, 0, 0} : LedRgb{5, 0, 0};
             out.btn[BTN_Y]    = {5, 0, 15}; /* Push rest */
             out.btn[BTN_PLUS] = {5, 0, 15}; /* Push rest / tie */
+            out.btn[BTN_FN]   = {5, 5, 10}; /* FN+CLR clear / FN+knobs fine */
             if (seq.length > 0) {
                 out.btn[BTN_X]     = {0, 5, 5}; /* Pop step */
                 out.btn[BTN_MINUS] = {0, 5, 5}; /* Pop step */
@@ -3692,11 +3697,15 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
             break;
 
         case VIEW_SETTINGS:
-            out.btn[BTN_REC] = {0, 5, 5}; /* OK: Credits */
+            out.btn[BTN_REC] = {0, 5, 5};  /* OK: Credits */
+            out.btn[BTN_FN]  = {5, 5, 10}; /* FN+A MON / FN+C STYLE / FN+TYPE 0.5 BPM */
             break;
 
         default: break;
     }
+
+    /* Active FN press always illuminates bright white across all views */
+    if (fn_held) out.btn[BTN_FN] = {15, 15, 15};
 
     /* Global Recording Override: always blink OK red if ANY recorder is actively capturing! */
     if (tape.recording || tape.countin_active || sound.sample_buf().is_recording || MultisampleBank::is_live_recording()) {

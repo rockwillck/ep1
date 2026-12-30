@@ -3969,6 +3969,15 @@ static void draw_view_eq_fx(Canvas& g, const GrooveboxApp& app, uint32_t now_ms)
             }
         }
 
+        /* Clear on-screen FN secondary-layer hint right above the 4 knobs (y=252) */
+        if (app.fn_held) {
+            g.fill_rrect(22, 248, 196, 15, 3, col::ENC_CORAL);
+            g.text_center(120, 252, "FN: VOIC / SCAL / OCT / GATE", col::BLACK, 1);
+        } else {
+            g.draw_pill(22, 249, 22, 13, "FN", col::SURFACE2, col::ENC_CORAL, col::DIM);
+            g.text(49, 252, "VOIC / SCAL / OCT / GATE", col::MUTED, 1);
+        }
+
         /* Bottom 4 Minimalist Knobs */
         const char* k0_lbl = app.fn_held ? "VOIC" : "TYPE";
         const char* k0_val = app.fn_held ? ChordArpProcessor::voicing_name((int)ca.voicing)
