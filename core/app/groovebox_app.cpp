@@ -739,15 +739,19 @@ bool GrooveboxApp::load_project_file11(const char fn[11], bool restore_synth) {
     h1->crc32 = 0u;
     if (simple_crc32(g_sd_xfer_buf, rd) != saved_crc) return false;
 
-    const bool is_v5 = (h1->version >= 5u && rd >= sizeof(ProjectFileHeader));
+    const uint32_t audio_bytes = h1->audio_samples * 2u;
+    const bool is_v5 = (h1->version >= 5u && rd == (uint32_t)sizeof(ProjectFileHeader) + audio_bytes);
     const bool is_v4 = (h1->version >= 4u && rd >= sizeof(ProjectFileHeaderV4));
     const bool is_v3 = (h1->version >= 3u && rd >= sizeof(ProjectFileHeaderV3));
     const bool is_v2 = (h1->version >= 2u && rd >= sizeof(ProjectFileHeaderV2));
-    const uint32_t hdr_size = is_v5 ? (uint32_t)sizeof(ProjectFileHeader)
-                            : (is_v4 ? (uint32_t)sizeof(ProjectFileHeaderV4)
-                            : (is_v3 ? (uint32_t)sizeof(ProjectFileHeaderV3)
-                            : (is_v2 ? (uint32_t)sizeof(ProjectFileHeaderV2)
-                                     : (uint32_t)sizeof(ProjectFileHeaderV1))));
+    uint32_t hdr_size = is_v5 ? (uint32_t)sizeof(ProjectFileHeader)
+                      : (is_v4 ? (uint32_t)sizeof(ProjectFileHeaderV4)
+                      : (is_v3 ? (uint32_t)sizeof(ProjectFileHeaderV3)
+                      : (is_v2 ? (uint32_t)sizeof(ProjectFileHeaderV2)
+                               : (uint32_t)sizeof(ProjectFileHeaderV1))));
+    if (!is_v5 && h1->version >= 5u && rd >= (uint32_t)sizeof(ProjectFileHeaderV4) + audio_bytes) {
+        hdr_size = rd - audio_bytes;
+    }
     const ProjectFileHeaderV2* h2 = is_v2 ? (const ProjectFileHeaderV2*)g_sd_xfer_buf : nullptr;
     const ProjectFileHeaderV3* h3 = is_v3 ? (const ProjectFileHeaderV3*)g_sd_xfer_buf : nullptr;
     const ProjectFileHeaderV4* h4 = is_v4 ? (const ProjectFileHeaderV4*)g_sd_xfer_buf : nullptr;
@@ -1066,14 +1070,30 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb, elz_boot_
 
     SystemStateFile& g_state_blob = *reinterpret_cast<SystemStateFile*>(g_state_raw);
     uint32_t rd = 0u;
-    if (elz_sd_read_file("ELZSTAT BIN", g_state_raw, sizeof(SystemStateFile), &rd) == 0 &&
-        (rd == sizeof(SystemStateFile) || rd == sizeof(SystemStateFileV4) ||
-         rd == sizeof(SystemStateFileV3) || rd == sizeof(SystemStateFileV2) ||
-         rd == sizeof(SystemStateFileV1)) &&
-        g_state_blob.v4.v3.v2.v1.magic == STATE_MAGIC) {
-        uint32_t saved_crc = g_state_blob.v4.v3.v2.v1.crc32;
-        g_state_blob.v4.v3.v2.v1.crc32 = 0u;
-        if (simple_crc32(&g_state_blob, rd) == saved_crc) {
+    const uint32_t state_read_cap = (uint32_t)sizeof(SystemStateFile) + 4096u;
+    bool state_valid = false;
+    if (elz_sd_read_file("ELZSTAT BIN", g_sd_xfer_buf, state_read_cap, &rd) == 0 &&
+        rd >= sizeof(SystemStateFileV1)) {
+        SystemStateFileV1* s1 = reinterpret_cast<SystemStateFileV1*>(g_sd_xfer_buf);
+        const bool known_size = (rd == sizeof(SystemStateFile) ||
+                                 rd >= sizeof(SystemStateFileV4) ||
+                                 rd == sizeof(SystemStateFileV3) ||
+                                 rd == sizeof(SystemStateFileV2) ||
+                                 rd == sizeof(SystemStateFileV1));
+        if (known_size && s1->magic == STATE_MAGIC) {
+            uint32_t saved_crc = s1->crc32;
+            s1->crc32 = 0u;
+            if (simple_crc32(g_sd_xfer_buf, rd) == saved_crc) {
+                memset(g_state_raw, 0, sizeof(SystemStateFile));
+                uint32_t copy_n = (rd == sizeof(SystemStateFile)) ? (uint32_t)sizeof(SystemStateFile)
+                                : ((rd >= sizeof(SystemStateFileV4)) ? (uint32_t)sizeof(SystemStateFileV4) : rd);
+                memcpy(g_state_raw, g_sd_xfer_buf, copy_n);
+                state_valid = true;
+            }
+        }
+    }
+    if (state_valid) {
+        {
             const bool is_v5 = (g_state_blob.v4.v3.v2.v1.version >= 5u && rd == sizeof(SystemStateFile));
             const bool is_v4 = (g_state_blob.v4.v3.v2.v1.version >= 4u && rd >= sizeof(SystemStateFileV4));
             const bool is_v3 = (g_state_blob.v4.v3.v2.v1.version >= 3u && rd >= sizeof(SystemStateFileV3));
