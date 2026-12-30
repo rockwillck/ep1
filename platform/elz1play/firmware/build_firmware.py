@@ -33,6 +33,7 @@ ELZ_BIN_VERSION = 1
 # Audio DSP modules: FULL -O2 VLIW SPLOOP speed (never preempted mid-SPLOOP!)
 DSP_CPP_SRCS = [
     ROOT / "core" / "audio" / "dsp_math.cpp",
+    ROOT / "core" / "audio" / "macro_engine.cpp",
     ROOT / "core" / "audio" / "synth_engine.cpp",
     ROOT / "core" / "audio" / "fx_eq.cpp",
     ROOT / "core" / "audio" / "sequencer.cpp",
@@ -43,6 +44,7 @@ DSP_CPP_SRCS = [
 # so INT5 (audio) and INT6 (6 kHz LEDs) preempt main() anywhere with 0 us blackout & 0 SPBUFFER clash!
 UI_CPP_SRCS = [
     ROOT / "core" / "audio" / "wavetable_bank.cpp",
+    ROOT / "core" / "audio" / "multisample_bank.cpp",
     ROOT / "core" / "app" / "groovebox_app.cpp",
     ROOT / "ui" / "gfx.cpp",
     ROOT / "ui" / "ui_views.cpp",

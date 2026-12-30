@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>EP1 OS — Credits</title>
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="./favicon.png">
+  <style>
+    @layer reset, base, components, utilities;
+
+    @font-face {
+      font-family: "Bubbler One";
+      src: url("./fonts/BubblerOne-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #000000;
+      --surface: #0e0e16;
+      --grid: #4a4e5e;
+      --grid-hi: #6c7288;
+      --text: #ffffff;
+      --muted: #b8bccc;
+      --dim: #9297ab;
+
+      --enc-a: #38d8ff;
+      --enc-b: #ff8638;
+      --enc-c: #ff4ca8;
+      --enc-d: #b67cff;
+
+      --amber: #ffcc36;
+      --leaf: #40ec94;
+      --rec-red: #ff262e;
+
+      --font-display: "Bubbler One", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+
+      --page-max: 86rem;
+      --content-max: 64rem;
+      --page-pad: clamp(1rem, 3vw, 2.5rem);
+      --accent: var(--enc-a);
+
+      color-scheme: dark;
+    }
+
+    @layer reset {
+      html {
+        box-sizing: border-box;
+        background-color: var(--bg);
+        color: var(--text);
+        scrollbar-gutter: stable;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      body,
+      h1,
+      h2,
+      h3,
+      p,
+      ul {
+        margin: 0;
+      }
+
+      ul {
+        padding: 0;
+        list-style: none;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+    }
+
+    @layer base {
+      body {
+        min-block-size: 100dvb;
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: var(--font-body);
+        font-size: 0.95rem;
+        line-height: 1.55;
+        text-rendering: optimizeLegibility;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--enc-a);
+        outline-offset: 3px;
+      }
+    }
+
+    @layer components {
+      [data-accent="cyan"]   { --accent: var(--enc-a); }
+      [data-accent="orange"] { --accent: var(--enc-b); }
+      [data-accent="pink"]   { --accent: var(--enc-c); }
+      [data-accent="violet"] { --accent: var(--enc-d); }
+      [data-accent="amber"]  { --accent: var(--amber); }
+      [data-accent="leaf"]   { --accent: var(--leaf); }
+      [data-accent="white"]  { --accent: var(--text); }
+
+      .shell {
+        max-inline-size: var(--page-max);
+        margin-inline: auto;
+        padding-inline: var(--page-pad);
+      }
+
+      .content-shell {
+        max-inline-size: var(--content-max);
+        margin-inline: auto;
+        padding-inline: var(--page-pad);
+      }
+
+      .skip-link {
+        position: absolute;
+        inset-block-start: -4rem;
+        inset-inline-start: 1rem;
+        padding: 0.5rem 0.9rem;
+        background-color: var(--bg);
+        border: 1px solid var(--enc-a);
+        border-radius: 6px;
+        color: var(--text);
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+        z-index: 10;
+
+        &:focus-visible {
+          inset-block-start: 1rem;
+        }
+      }
+
+      .site-header {
+        padding-block: clamp(1.25rem, 3vw, 2.25rem) clamp(1rem, 2vw, 1.5rem);
+        border-block-end: 1px solid color-mix(in oklab, var(--grid) 55%, var(--bg));
+      }
+
+      .header-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: safe center;
+        justify-content: space-between;
+        gap: 1rem 1.5rem;
+      }
+
+      .brand-title-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.75rem;
+      }
+
+      .site-title {
+        font-family: var(--font-display);
+        font-size: clamp(1.85rem, 3.6vw, 2.75rem);
+        font-weight: 400;
+        letter-spacing: 0.14em;
+        line-height: 1;
+        color: var(--text);
+      }
+
+      .encoder-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        transform: translateY(-0.15em);
+      }
+
+      .enc-dot {
+        inline-size: 0.5rem;
+        block-size: 0.5rem;
+        border-radius: 50%;
+        background-color: var(--accent);
+      }
+
+      .site-nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.35rem 1.25rem;
+      }
+
+      .nav-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        min-block-size: 2.25rem;
+        padding-block: 0.3rem;
+        font-family: var(--font-display);
+        font-size: 1.08rem;
+        letter-spacing: 0.14em;
+        color: var(--dim);
+        transition: color 0.15s ease;
+
+        &::before {
+          content: "";
+          inline-size: 0.42rem;
+          block-size: 0.42rem;
+          border-radius: 50%;
+          border: 1px solid var(--grid);
+          transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+
+        &:hover {
+          color: var(--text);
+        }
+
+        &[aria-current="page"] {
+          color: var(--text);
+        }
+
+        &[aria-current="page"]::before {
+          background-color: var(--enc-a);
+          border-color: var(--enc-a);
+        }
+      }
+
+      .release-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        min-block-size: 2.25rem;
+        padding: 0.38rem 0.85rem;
+        border: 1px solid color-mix(in oklab, var(--enc-a) 75%, var(--bg));
+        border-radius: 6px;
+        font-family: var(--font-display);
+        font-size: 1.02rem;
+        letter-spacing: 0.13em;
+        color: var(--enc-a);
+        transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+
+        &:hover {
+          border-color: var(--enc-a);
+          background-color: color-mix(in oklab, var(--enc-a) 14%, var(--bg));
+          color: var(--text);
+        }
+      }
+
+      .credits-main {
+        padding-block: clamp(1.75rem, 4vw, 3rem) clamp(3.5rem, 6vw, 5.5rem);
+        display: flex;
+        flex-direction: column;
+        gap: clamp(2.4rem, 4.5vw, 3.5rem);
+      }
+
+      .page-title {
+        font-family: var(--font-display);
+        font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+        font-weight: 400;
+        letter-spacing: 0.14em;
+        color: var(--text);
+      }
+
+      .credits-section {
+        display: flex;
+        flex-direction: column;
+        gap: 1.15rem;
+      }
+
+      .sec-head {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        padding-block-end: 0.65rem;
+        border-block-end: 1px solid color-mix(in oklab, var(--grid) 55%, var(--bg));
+      }
+
+      .sec-dot {
+        flex: 0 0 auto;
+        inline-size: 0.5rem;
+        block-size: 0.5rem;
+        border-radius: 50%;
+        background-color: var(--accent);
+      }
+
+      .sec-title {
+        font-family: var(--font-display);
+        font-size: clamp(1.35rem, 2.4vw, 1.75rem);
+        font-weight: 400;
+        letter-spacing: 0.13em;
+        color: var(--text);
+      }
+
+      .sec-lead {
+        color: var(--muted);
+        max-inline-size: 64ch;
+      }
+
+      .people-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+        gap: 1rem;
+      }
+
+      .credit-card {
+        border: 1px solid color-mix(in oklab, var(--grid) 65%, var(--bg));
+        border-radius: 8px;
+        padding: 1.15rem 1.25rem;
+        background-color: color-mix(in oklab, var(--surface) 75%, var(--bg));
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+      }
+
+      .credit-role {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+
+      .credit-name {
+        font-family: var(--font-display);
+        font-size: 1.35rem;
+        font-weight: 400;
+        letter-spacing: 0.11em;
+        color: var(--text);
+      }
+
+      .credit-note {
+        font-size: 0.88rem;
+        color: var(--muted);
+      }
+
+      .inline-link {
+        color: var(--enc-a);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      /* Responsive table (Modern Web Guidance container-query stacked layout) */
+      .table-wrap {
+        overflow-x: auto;
+        max-inline-size: 100%;
+        container-type: inline-size;
+      }
+
+      .ref-table {
+        inline-size: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        text-align: start;
+      }
+
+      .ref-table caption {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      .ref-table thead th {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        font-weight: 500;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--dim);
+        padding: 0.55rem 0.9rem 0.55rem 0;
+        border-block-end: 1px solid var(--grid);
+      }
+
+      .ref-table tbody th,
+      .ref-table tbody td {
+        padding: 0.7rem 0.9rem 0.7rem 0;
+        border-block-end: 1px solid color-mix(in oklab, var(--grid) 38%, var(--bg));
+        vertical-align: top;
+      }
+
+      .ref-table tbody th {
+        font-weight: 500;
+        color: var(--text);
+        inline-size: 15rem;
+      }
+
+      .ref-table tbody td {
+        color: var(--muted);
+      }
+
+      .ref-table tbody tr:last-child th,
+      .ref-table tbody tr:last-child td {
+        border-block-end: 0;
+      }
+
+      .lic-tag {
+        display: inline-block;
+        padding: 0.08rem 0.45rem;
+        border: 1px solid var(--grid);
+        border-radius: 4px;
+        font-family: var(--font-mono);
+        font-size: 0.74rem;
+        color: var(--text);
+        white-space: nowrap;
+      }
+
+      @container (width < 36rem) {
+        .ref-table,
+        .ref-table thead,
+        .ref-table tbody,
+        .ref-table tr,
+        .ref-table th,
+        .ref-table td {
+          display: block;
+        }
+
+        .ref-table thead {
+          display: none;
+        }
+
+        .ref-table tbody tr {
+          padding-block: 0.85rem;
+          border-block-end: 1px solid color-mix(in oklab, var(--grid) 45%, var(--bg));
+        }
+
+        .ref-table tbody tr:last-child {
+          border-block-end: 0;
+        }
+
+        .ref-table tbody th,
+        .ref-table tbody td {
+          inline-size: auto;
+          padding: 0.18rem 0;
+          border-block-end: 0;
+        }
+
+        .ref-table tbody td:nth-child(2)::before {
+          content: "Role: ";
+          color: var(--dim);
+          font-family: var(--font-mono);
+          font-size: 0.74rem;
+        }
+
+        .ref-table tbody td:nth-child(3)::before {
+          content: "License: ";
+          color: var(--dim);
+          font-family: var(--font-mono);
+          font-size: 0.74rem;
+        }
+      }
+
+      .note-line {
+        font-size: 0.86rem;
+        color: var(--dim);
+        border-inline-start: 2px solid var(--accent);
+        padding-inline-start: 0.85rem;
+        max-inline-size: 64ch;
+      }
+
+      .site-footer {
+        padding-block: 1.5rem 2.5rem;
+        border-block-start: 1px solid color-mix(in oklab, var(--grid) 40%, var(--bg));
+        font-family: var(--font-mono);
+        font-size: 0.76rem;
+        letter-spacing: 0.08em;
+        color: var(--dim);
+      }
+    }
+
+    @media (forced-colors: active) {
+      :root {
+        --bg: Canvas;
+        --text: CanvasText;
+        --muted: CanvasText;
+        --dim: GrayText;
+        --grid: CanvasText;
+        --grid-hi: Highlight;
+        --accent: Highlight;
+      }
+
+      .credit-card,
+      .release-link,
+      .lic-tag {
+        border: 1px solid CanvasText;
+      }
+
+      .nav-link[aria-current="page"]::before {
+        background-color: Highlight;
+        border-color: Highlight;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="shell header-row">
+      <div class="brand-title-line">
+        <a href="./index.html" class="site-title">EP1 OS</a>
+        <span class="encoder-dots" aria-hidden="true">
+          <span class="enc-dot" data-accent="cyan"></span>
+          <span class="enc-dot" data-accent="orange"></span>
+          <span class="enc-dot" data-accent="pink"></span>
+          <span class="enc-dot" data-accent="violet"></span>
+        </span>
+      </div>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./index.html" class="nav-link">VIEWS</a>
+        <a href="./manual.html" class="nav-link">MANUAL</a>
+        <a href="./credits.html" class="nav-link" aria-current="page">CREDITS</a>
+        <a href="https://github.com/rockwillck/ep1/releases" class="release-link">DOWNLOAD BETA ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1" class="content-shell credits-main">
+    <h1 class="page-title">CREDITS</h1>
+
+    <!-- PEOPLE & HARDWARE -->
+    <section class="credits-section" data-accent="cyan">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">PEOPLE &amp; HARDWARE</h2>
+      </div>
+
+      <div class="people-grid">
+        <article class="credit-card" data-accent="cyan">
+          <span class="credit-role">Creator &amp; Firmware</span>
+          <h3 class="credit-name">WILLIAM CHOI-KIM</h3>
+          <p class="credit-note">
+            Reverse engineering, bare-metal TMS320C6748 drivers, DSP engines, retrofuture TFT UI, desktop simulator, and documentation.
+          </p>
+        </article>
+
+        <article class="credit-card" data-accent="orange">
+          <span class="credit-role">Hardware Platform</span>
+          <h3 class="credit-name">SONICWARE</h3>
+          <p class="credit-note">
+            Creators of the <a href="https://sonicware.jp/pages/elz_1-play" class="inline-link">ELZ_1 play</a> synthesizer. EP1 OS is an independent drop-in firmware replacement and is not affiliated with Sonicware.
+          </p>
+        </article>
+
+        <article class="credit-card" data-accent="pink">
+          <span class="credit-role">Special Thanks</span>
+          <h3 class="credit-name">STEFANO VINCI</h3>
+          <p class="credit-note">
+            Thank you for supporting the project and sharing the feedback and sound design ideas behind the velocity-layered SD/SFZ multisampler, Open-XY / Braids macro engines, and expanded modulation effects bus.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- OPEN-SOURCE PROJECTS, SPECIFICATIONS & DSP INSPIRATION -->
+    <section class="credits-section" data-accent="violet">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">OPEN-SOURCE PROJECTS &amp; SPECS</h2>
+      </div>
+      <p class="sec-lead">
+        EP1 OS's DSP engines are written clean-room in C++14 for the TMS320C6748, standing on the shoulders of open audio projects, community synthesizer ecosystems, and open file formats.
+      </p>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="oss-caption">
+        <table class="ref-table">
+          <caption id="oss-caption">Open-source projects, specifications, and DSP inspiration</caption>
+          <thead>
+            <tr>
+              <th scope="col">Project</th>
+              <th scope="col">Role in EP1 OS</th>
+              <th scope="col">License</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><a href="https://github.com/etcetc000/open-xy" class="inline-link">Open-XY &amp; Open-XY Core Machines</a></th>
+              <td>Community modular machine architecture and macro-synth paradigm inspiring the 8-engine <code>LAB</code> synth (<code>2-OP FM</code>, <code>4-OP FM</code>, <code>SUPER DRONE</code>, <code>GRAINS</code>, <code>MNMD PERC</code>).</td>
+              <td><span class="lic-tag">MIT</span></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/pichenettes/eurorack" class="inline-link">Mutable Instruments Braids / Plaits</a></th>
+              <td>Émilie Gillet's open-source Eurorack macro-oscillator designs inspiring EP1 OS's clean-room <code>BRAIDS CSW</code>, <code>BRAIDS FLD</code>, and <code>CHORD</code> machines.</td>
+              <td><span class="lic-tag">MIT</span></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://sfzformat.com/" class="inline-link">SFZ Format Specification</a></th>
+              <td>Open plain-text instrument mapping format parsed directly from <code>SD:/MultiSamples/</code> for velocity-layered multisampling.</td>
+              <td><span class="lic-tag">Open Spec</span></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://xferrecords.com/products/serum" class="inline-link">Xfer Serum Wavetable Spec</a> &amp; <a href="https://surge-synthesizer.github.io/" class="inline-link">Surge XT</a></th>
+              <td>2048-sample <code>.wav</code> / <code>clm</code> wavetable convention imported by the <code>WAVE</code> engine. Open-source Surge XT wavetables were used for verification only (no Surge code is linked into EP1 OS).</td>
+              <td><span class="lic-tag">Open Format / GPL-3.0</span></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf" class="inline-link">Cytomic Linear Trapezoidal SVF</a></th>
+              <td>Andrew Simper's zero-delay-feedback State Variable Filter equations used in EP1 OS's LP/HP/BP/Notch stereo filter.</td>
+              <td><span class="lic-tag">Public Paper</span></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://fonts.google.com/specimen/Bubbler+One" class="inline-link">Bubbler One Typeface</a></th>
+              <td>Geometric display font by Brenda Gallo, rasterized into EP1 OS's anti-aliased TFT bitmap font and used on this website.</td>
+              <td><span class="lic-tag">SIL OFL 1.1</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- BUILD TOOLCHAINS & DEPENDENCIES -->
+    <section class="credits-section" data-accent="orange">
+      <div class="sec-head">
+        <span class="sec-dot" aria-hidden="true"></span>
+        <h2 class="sec-title">TOOLCHAINS &amp; DEPENDENCIES</h2>
+      </div>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="tools-caption">
+        <table class="ref-table">
+          <caption id="tools-caption">Compilers, build tools, and runtime libraries</caption>
+          <thead>
+            <tr>
+              <th scope="col">Package</th>
+              <th scope="col">Usage</th>
+              <th scope="col">License</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><a href="https://www.ti.com/tool/C6000-CGT" class="inline-link">TI C6000 Code Generation Tools</a></th>
+              <td><code>cl6x</code> / <code>dis6x</code> C++14 compiler, assembler, linker, and disassembler targeting the TMS320C6748 DSP (v8.5.0.LTS).</td>
+              <td><span class="lic-tag">TI Freeware</span></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://www.msys2.org/" class="inline-link">MSYS2 / MinGW-w64 GCC</a></th>
+              <td>Host C++14 toolchain building the Windows desktop simulator, automated DSP test harness, and site screen renderer.</td>
+              <td><span class="lic-tag">GPL-3.0 + RLE</span></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://www.python.org/" class="inline-link">Python 3</a> &amp; <a href="https://python-pillow.org/" class="inline-link">Pillow (PIL)</a></th>
+              <td>Build scripts, firmware image verification, RLE sprite generation, font rasterization, and 2x site screen packaging.</td>
+              <td><span class="lic-tag">PSF / MIT-CMU</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Win32 / Multimedia Audio API</th>
+              <td>Real-time 48 kHz audio output, keyboard input, and window blitting in the Windows desktop simulator (<code>platform/desktop</code>).</td>
+              <td><span class="lic-tag">Windows SDK</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="note-line">
+        On hardware, press <code>OK</code> on the <strong>SETUP</strong> screen (Button 5) at any time to view the built-in Credits card. EP1 OS bundles zero proprietary Sonicware or Waldorf wavetable ROMs—stock wavetables are loaded at runtime only when you place Sonicware's own update files on your SD card.
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="content-shell">
+      EP1 OS · Independent open-source firmware for Sonicware ELZ_1 play · Created by William Choi-Kim
+    </div>
+  </footer>
+</body>
+</html>

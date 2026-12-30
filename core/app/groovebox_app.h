@@ -56,7 +56,8 @@ enum NameEditKind : uint8_t {
     NAME_PATCH_RENAME,
     NAME_PATCH_SAVE_NEW,
     NAME_SAMPLE_RENAME,
-    NAME_SAMPLE_SAVE_NEW
+    NAME_SAMPLE_SAVE_NEW,
+    NAME_MULTISAMPLE_SAVE
 };
 
 enum DeleteKind : uint8_t {
@@ -69,10 +70,12 @@ enum DeleteKind : uint8_t {
 class GrooveboxApp {
 public:
     void init(int16_t* tape_pool, uint32_t tape_pool_cap,
-              int16_t* sample_pool, uint32_t sample_pool_cap);
+              int16_t* sample_pool, uint32_t sample_pool_cap,
+              int16_t* multi_pool = nullptr, uint32_t multi_pool_cap = 0u);
 
     /* SD Card Persistence (call mount_and_load_sd() on boot & save_session_for_shutdown() on shutdown!) */
-    bool mount_and_load_sd(elz_wt_progress_cb_t progress_cb = nullptr);
+    bool mount_and_load_sd(elz_wt_progress_cb_t progress_cb = nullptr,
+                           elz_boot_stage_cb_t stage_cb = nullptr);
     bool save_system_state();
     bool save_session_for_shutdown();
     bool save_project(int slot);
@@ -117,7 +120,7 @@ public:
     int8_t          octave         = 0;         /* -2..+2 */
     uint8_t         selected_layer = 0;         /* 0..2 */
     uint8_t         mod_tab        = 0;         /* 0=Amp, 1=Mod, 2=LFO */
-    uint8_t         eq_tab         = 0;         /* 0=EQ, 1=Delay, 2=Reverb */
+    uint8_t         eq_tab         = 0;         /* 0=EQ, 1=Delay, 2=Reverb, 3=Mod FX */
     uint8_t         mem_tab        = 0;         /* 0=PATCH, 1=SMP, 2=RAM */
     uint8_t         settings_sel   = 0;
     uint8_t         song_sel       = 0;
@@ -156,8 +159,10 @@ public:
 
     InstrumentPatch patch;
     EqFxParams      eq_fx;
+    ModFxParams     mod_fx;
     InstrumentPatch engine_patches[ENGINE_COUNT];
     EqFxParams      engine_eq[ENGINE_COUNT];
+    ModFxParams     engine_mod_fx[ENGINE_COUNT];
     EngineType      active_engine = ENGINE_SYNTH;
     MetronomeConfig metro;
     SettingsConfig  settings;
@@ -173,10 +178,12 @@ public:
     /* Project, Patch & Sample Libraries */
     static constexpr int MAX_SONGS          = 8;
     static constexpr int LEGACY_MAX_PATCHES = 14;
-    static constexpr int MAX_PATCHES        = 18;
+    static constexpr int V3_MAX_PATCHES     = 18;
+    static constexpr int MAX_PATCHES        = 24;
     static constexpr int MAX_SAMPLES        = 8;
     SongSlotMeta   songs[MAX_SONGS];
     PatchSlotMeta  patches[MAX_PATCHES];
+    ModFxParams    patch_mod_fx[MAX_PATCHES];
     SampleSlotMeta samples[MAX_SAMPLES];
     int            active_song_idx = 0;
     bool           has_recovery_checkpoint = true;
@@ -198,6 +205,10 @@ public:
     bool           usb_monitor         = true; /* Auto-monitor incoming phone/PC USB-C audio! */
     uint8_t        sample_src          = 0;    /* 0 = EXT (USB-C / Aux / Mic), 1 = TAPE (4-Track Tape resample!) */
     bool           tape_started_by_smp = false;
+    uint8_t        mlt_target_note     = 60u;  /* Target MIDI root note for OP-XY live multisampling on MLT */
+    uint8_t        mlt_target_vel      = 96u;  /* Target velocity for instant FN zone arm toggling on MLT */
+    uint8_t        mlt_rec_layer       = 1u;   /* 1=1Z, 2=2Z, 3=3Z, 4=4Z stacked velocity zones */
+    bool           tape_started_by_mlt = false;
     char           toast_msg[40];
     uint32_t       toast_until_ms = 0;
     char           hw_diag_line1[40];
@@ -227,6 +238,7 @@ private:
     int  find_free_patch_slot() const;
     int  find_free_sample_slot() const;
     void sync_active_engine_rig();
+    void sync_mlt_layer_mode();
     bool save_project_file11(const char fn[11]);
     bool load_project_file11(const char fn[11], bool restore_synth);
     void restore_active_sample_audio(bool want_live_smp);

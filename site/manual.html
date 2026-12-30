@@ -703,6 +703,7 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="./index.html" class="nav-link">VIEWS</a>
         <a href="./manual.html" class="nav-link" aria-current="page">MANUAL</a>
+        <a href="./credits.html" class="nav-link">CREDITS</a>
         <a href="https://github.com/rockwillck/ep1/releases" class="release-link">DOWNLOAD BETA ↗</a>
       </nav>
     </div>
@@ -788,7 +789,7 @@
       </p>
       <ol class="step-list">
         <li>Go to the <a href="https://sonicware.jp/pages/downloads" class="inline-link">Sonicware Downloads page</a> (under <strong>ELZ_1 play</strong>) and download <a href="https://www.sonicware.co.jp/DL/ELZ_1_play/Firmware/ELZ_1_play_v2_0_109.zip" class="inline-link">Ver.2.0.109</a>—this single zip includes both wavetable files.</li>
-        <li>Unzip it and copy <code>ELZ_1 play Contents.bin</code> to the root of your SD card. This adds the 24 Sonicware wavetables (<code>TRI-PHASE</code>, <code>FORMANT</code>, <code>EP VINTAGE</code>, <code>FM+FOLD</code>, etc.).</li>
+        <li>Unzip it and copy <code>ELZ_1 play Contents.bin</code> to the root of your SD card. (If your SD card already has a stock ELZ_1 play library at <code>ELZ_1 play/WaveTableData/PresetWaveTable.bin</code>, EP1 OS loads that automatically too.) This adds the 24 Sonicware wavetables (<code>TRI-PHASE</code>, <code>FORMANT</code>, <code>EP VINTAGE</code>, <code>FM+FOLD</code>, etc.).</li>
         <li>Rename Sonicware's <code>ELZ_1 play.bin</code> from that zip (or from <a href="https://www.sonicware.co.jp/DL/ELZ_1_play/Firmware/ELZ_1_play_V3_1_149.zip" class="inline-link">Ver.3.1.149</a>) to <code>STOCK.BIN</code> so it doesn't overwrite EP1 OS's <code>ELZ_1 play.bin</code>, and copy <code>STOCK.BIN</code> to the root of your SD card. This adds the 16 Waldorf wavetables.</li>
         <li>Insert the SD card and power on. The first boot indexes <code>Contents.bin</code> (about 6–8 seconds with a progress bar) and saves a small cache (<code>ELZWT24.BIN</code>) on the card so later boots stay fast.</li>
       </ol>
@@ -798,12 +799,23 @@
 
       <h3 class="sub-title">SERUM WAVETABLES (OPTIONAL)</h3>
       <p class="sec-lead">
-        Like the stock ELZ_1 play firmware, EP1 OS imports custom Xfer Serum (and WaveEdit/Vital) <code>.wav</code> wavetables straight from your SD card—up to 99 total tables (59 user slots alongside all 40 stock tables, or more if stock files aren't loaded).
+        Like the stock ELZ_1 play firmware—but without its 100-table cap—EP1 OS imports up to 472 custom Xfer Serum (and WaveEdit/Vital) <code>.wav</code> wavetables alongside all 40 stock tables (512 total).
       </p>
       <ol class="step-list">
         <li>In Xfer Serum's Wavetable Editor, choose <strong>Export → Export All as 32-bit (.wav)</strong> (16-bit, 24-bit, and 32-bit PCM/float, mono or stereo, 1–256 frames, with or without Serum's <code>clm</code> header all work).</li>
-        <li>Create a <code>WaveTableData</code> folder at the root of your SD card (<code>WAVETABLES</code> and <code>WT</code> also work) and copy your <code>.wav</code> files into it. One level of subfolders (such as <code>WaveTableData/Analog/</code>) is scanned automatically.</li>
-        <li>Power on. New or changed files are indexed once into <code>ELZWTU.BIN</code> so later boots stay fast. Hold <kbd>FN</kbd> and turn <kbd class="k-a">A</kbd> on <code>WAVE</code> (or <code>WT MORPH</code>) to jump straight between banks (Sonicware / Waldorf / User Serum).</li>
+        <li>Copy your <code>.wav</code> files into your stock <code>ELZ_1 play/WaveTableData/</code> folder, or create a <code>WaveTableData</code> folder at the SD root (<code>WAVETABLES</code> and <code>WT</code> also work). Up to two levels of subfolders (like <code>ELZ_1 play/WaveTableData/Serum/Analog/</code>) are scanned automatically.</li>
+        <li>Power on. New or changed files are indexed once into <code>ELZWTU.BIN</code> so later boots stay fast. Hold <kbd>FN</kbd> and turn <kbd class="k-a">A</kbd> on <code>WAVE</code> (or <code>WT MORPH</code>) to jump straight between banks (Sonicware / Waldorf / User Serum, and ±16 inside User).</li>
+      </ol>
+
+      <h3 class="sub-title">SD / SFZ &amp; LIVE MULTISAMPLES</h3>
+      <p class="sec-lead">
+        The <code>MLT</code> engine includes 3 velocity-layered studio instruments out of the box (<code>VINTAGE EP</code>, <code>TAPE TRON</code>, and <code>VEL GRAND</code>), loads up to 21 user folders from SD into a dedicated 16 MiB RAM pool (~148 s @ 48 kHz mono), and lets you sample new velocity-layered instruments directly on the hardware.
+      </p>
+      <ol class="step-list">
+        <li><strong>Sample on the unit:</strong> Switch to <code>MLT</code> and turn <kbd class="k-a">A</kbd> past your saved multis to <code>EMPTY</code> (or edit any existing instrument). Play a note and press <kbd>FN</kbd>+<kbd>X</kbd> to split a zone across the keyboard (splits to the direct left of the note in the top 50% of the keyboard, and to its direct right in the bottom 50%), and press <kbd>Y</kbd> to set <code>1Z</code>, <code>2Z</code>, <code>3Z</code>, or <code>4Z</code> velocity layers on the active column. Tap <kbd>FN</kbd> after playing a key to toggle that zone ON/OFF for recording—you can arm multiple zones at once. Press <kbd>OK</kbd> to record into all toggled zones simultaneously (if none are toggled, <kbd>OK</kbd> auto-arms the zone under the note cursor and records into it—recording never auto-splits), and press <kbd>OK</kbd> again to stop. Your live work auto-saves temporarily to <code>LIVE DRAFT</code> so bumping <kbd class="k-a">A</kbd> or <kbd>TYPE</kbd> won't lose it. Turn <kbd class="k-d">D</kbd> (<code>CUT</code>) to move the highlighted zone's bottom cutoff, press <kbd>CLR</kbd> to delete the active zone (<kbd>FN</kbd>+<kbd>CLR</kbd> wipes all zones), and <kbd>SAVE</kbd> to name and write a permanent <code>INSTR.SFZ</code> + <code>.WAV</code> folder to SD.</li>
+        <li><strong>Or load from SD:</strong> Create a <code>MultiSamples</code> folder at the SD root (<code>MULTISAMPLE</code> or <code>MS</code> also work) with one subfolder per instrument, e.g. <code>MultiSamples/RhodesMk1/</code>.</li>
+        <li>Drop an <code>.sfz</code> file alongside its <code>.wav</code> files (or inside a <code>Samples/</code> subfolder)—EP1 OS parses <code>&lt;group&gt;</code>/<code>&lt;region&gt;</code> opcodes (<code>sample</code>, <code>pitch_keycenter</code>, <code>lokey</code>/<code>hikey</code>, <code>lovel</code>/<code>hivel</code>, <code>loop_mode</code>, <code>loop_start</code>/<code>loop_end</code>, <code>tune</code>, <code>volume</code>). Or drop loose note/velocity-named <code>.wav</code> files (like <code>Rhodes_C3_soft.wav</code>, <code>Rhodes_C3_hard.wav</code>) for automatic mapping.</li>
+        <li>Select instruments with <kbd class="k-a">A</kbd> on <code>MLT</code> (hold <kbd>FN</kbd> + <kbd class="k-a">A</kbd> to jump between Built-in and SD banks). All multisamples route through EP1 OS's filter, envelopes, LFO, and stereo FX.</li>
       </ol>
 
       <h3 class="sub-title">BUILDING FROM SOURCE</h3>
@@ -892,7 +904,7 @@ python platform/desktop/build_sim.py</code></pre>
         <h2 class="sec-title">SOUND</h2>
       </div>
       <p class="sec-lead">
-        Each of the five engines keeps its own patch and EQ/FX state. Use <kbd>TYPE</kbd> (or <kbd>+</kbd> / <kbd>-</kbd>) on any view to step through its tabs.
+        Each of the seven engines (<code>SYN</code>, <code>STR</code>, <code>SMP</code>, <code>DRM</code>, <code>WT</code>, <code>MLT</code>, <code>LAB</code>) keeps its own patch, EQ, delay, reverb, and modulation FX state. Use <kbd>TYPE</kbd> (or <kbd>+</kbd> / <kbd>-</kbd>) on any view to step through its tabs.
       </p>
 
       <div class="knob-grid">
@@ -941,7 +953,7 @@ python platform/desktop/build_sim.py</code></pre>
             <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd></span>
           </div>
           <ul class="knob-list">
-            <li><kbd class="k-a">A</kbd><span>Wavetable 01–99 (<kbd>FN</kbd>+<kbd class="k-a">A</kbd> bank jump)</span></li>
+            <li><kbd class="k-a">A</kbd><span>Wavetable 01–512 (<kbd>FN</kbd>+<kbd class="k-a">A</kbd> bank jump)</span></li>
             <li><kbd class="k-b">B</kbd><span>Morph position</span></li>
             <li><kbd class="k-c">C</kbd><span>Stereo unison detune</span></li>
             <li><kbd class="k-d">D</kbd><span>Sub oscillator (-1 oct)</span></li>
@@ -958,6 +970,58 @@ python platform/desktop/build_sim.py</code></pre>
             <li><kbd class="k-b">B</kbd><span>Table B morph position</span></li>
             <li><kbd class="k-c">C</kbd><span>Table A ↔ B blend mix</span></li>
             <li><kbd class="k-d">D</kbd><span>Phase warp (<kbd>FN</kbd>+<kbd class="k-d">D</kbd> oct)</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">ENGINE · MLT (MULTISAMPLER)</h3>
+            <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd></span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Instrument 01–26 (<code>LIVE DRAFT</code> + <code>EMPTY</code> at end; <kbd>FN</kbd>+<kbd class="k-a">A</kbd> Built-in/SD)</span></li>
+            <li><kbd class="k-b">B</kbd><span>Velocity layer bias (-100 to +100)</span></li>
+            <li><kbd class="k-c">C</kbd><span>Tape drift &amp; warmth</span></li>
+            <li><kbd class="k-d">D</kbd><span>Zone bottom cutoff (0–127; silence below bottom zone)</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">SHAPE · MLT SHAPE</h3>
+            <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 2 (Shape / Layer)" title="Button 2 · Shape / Layer"><svg aria-hidden="true"><use href="#elz-btn-2"/></svg></kbd></span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Velocity mode (<code>XFADE</code> / <code>SWCH</code>)</span></li>
+            <li><kbd class="k-b">B</kbd><span>Sample start offset</span></li>
+            <li><kbd class="k-c">C</kbd><span>Semitone tune (<kbd>FN</kbd>+<kbd class="k-c">C</kbd> oct)</span></li>
+            <li><kbd class="k-d">D</kbd><span>Loop mode (<code>AUTO</code> / <code>ON</code> / <code>OFF</code>)</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">ENGINE · LAB (8 SPECIAL SYNTH ENGINES)</h3>
+            <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd></span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Machine 01–08 (Braids CSW/Fold, 2-Op/4-Op FM, Chord, Super Drone, Grains, MNMD Perc)</span></li>
+            <li><kbd class="k-b">B</kbd><span>Harmonics / FM ratio / Chord voicing</span></li>
+            <li><kbd class="k-c">C</kbd><span>Timbre / Fold / Index / Grain pos</span></li>
+            <li><kbd class="k-d">D</kbd><span>Morph / Feedback / Swarm / Spray</span></li>
+          </ul>
+        </article>
+
+        <article class="knob-box">
+          <div class="knob-box-head">
+            <h3 class="knob-box-title">SHAPE · LAB SHAPE</h3>
+            <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 2 (Shape / Layer)" title="Button 2 · Shape / Layer"><svg aria-hidden="true"><use href="#elz-btn-2"/></svg></kbd></span>
+          </div>
+          <ul class="knob-list">
+            <li><kbd class="k-a">A</kbd><span>Sub oscillator (-1 oct) mix</span></li>
+            <li><kbd class="k-b">B</kbd><span>Octave (<kbd>FN</kbd>+<kbd class="k-b">B</kbd> semitone)</span></li>
+            <li><kbd class="k-c">C</kbd><span>Stereo spread / detune dispersion</span></li>
+            <li><kbd class="k-d">D</kbd><span>Warm drive / harmonic color</span></li>
           </ul>
         </article>
 
@@ -1002,14 +1066,14 @@ python platform/desktop/build_sim.py</code></pre>
 
         <article class="knob-box">
           <div class="knob-box-head">
-            <h3 class="knob-box-title">TONE · EQ / DLY / RVB</h3>
+            <h3 class="knob-box-title">TONE · EQ / DLY / RVB / MOD</h3>
             <span class="knob-box-btn"><kbd class="k-sym" aria-label="Button 7 (Tone / FX)" title="Button 7 · Tone / FX"><svg aria-hidden="true"><use href="#elz-btn-7"/></svg></kbd></span>
           </div>
           <ul class="knob-list">
-            <li><kbd class="k-a">A</kbd><span>Low / Delay mix / Reverb mix</span></li>
-            <li><kbd class="k-b">B</kbd><span>Mid / Delay ms / Room size</span></li>
-            <li><kbd class="k-c">C</kbd><span>High / Feedback / Tape sat</span></li>
-            <li><kbd class="k-d">D</kbd><span>Mid freq / Tape sat / Out</span></li>
+            <li><kbd class="k-a">A</kbd><span>Low / Delay mix / Reverb mix / Mod FX type (Chorus, Phaser, Flanger, Tremolo, Crush, Drive)</span></li>
+            <li><kbd class="k-b">B</kbd><span>Mid / Delay ms / Room size / Rate (SR / Tone)</span></li>
+            <li><kbd class="k-c">C</kbd><span>High / Feedback / Tape sat / Depth (Bits / Gain)</span></li>
+            <li><kbd class="k-d">D</kbd><span>Mid freq / Tape sat / Out / Mod wet mix</span></li>
           </ul>
         </article>
       </div>
@@ -1026,12 +1090,20 @@ python platform/desktop/build_sim.py</code></pre>
           </thead>
           <tbody>
             <tr>
-              <th scope="row"><kbd>X</kbd> on <kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd> SMP / DRM</th>
+              <th scope="row"><kbd>X</kbd> on <kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd> SMP / DRM / MLT</th>
               <td>Switches record input between external audio (USB-C if streaming, else 3.5 mm Aux/Mic) and <kbd>TAPE</kbd> (resamples your 4-track mix + FX).</td>
             </tr>
             <tr>
-              <th scope="row"><kbd>OK</kbd> on <kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd> SMP / DRM</th>
-              <td>Starts recording; press <kbd>OK</kbd> again to stop and auto-normalize. When set to TAPE, it starts and stops tape playback automatically.</td>
+              <th scope="row"><kbd>FN</kbd> + <kbd>X</kbd> on <kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd> MLT</th>
+              <td>Splits the zone at the last played note: to its direct left if the note is in the top 50% of the keyboard, or to its direct right if in the bottom 50%. Recording never auto-splits.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>FN</kbd> / <kbd>OK</kbd> on <kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd> SMP / DRM / MLT</th>
+              <td>On <code>MLT</code>, tap <kbd>FN</kbd> after playing a key to toggle that zone ON/OFF for recording; press <kbd>OK</kbd> to record into all toggled zones (or auto-arm the current zone if none are toggled), and press <kbd>OK</kbd> again to stop and auto-save to <code>LIVE DRAFT</code>. When set to TAPE, starts and stops tape playback automatically.</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>Y</kbd> / <kbd>CLR</kbd> / <kbd>SAVE</kbd> on <kbd class="k-sym" aria-label="Button 1 (Engine)" title="Button 1 · Engine"><svg aria-hidden="true"><use href="#elz-btn-1"/></svg></kbd> MLT</th>
+              <td><kbd>Y</kbd> cycles velocity zone count on the active key (<code>1Z</code> / <code>2Z</code> / <code>3Z</code> / <code>4Z</code>). <kbd>CLR</kbd> cancels recording or deletes the currently highlighted zone (<kbd>FN</kbd>+<kbd>CLR</kbd> wipes all zones). <kbd>SAVE</kbd> names and writes the multisample permanently as <code>INSTR.SFZ</code> + <code>.WAV</code> files on SD.</td>
             </tr>
             <tr>
               <th scope="row"><kbd>FN</kbd> + <kbd>TYPE</kbd> on <kbd class="k-sym" aria-label="Button 3 (Motion)" title="Button 3 · Motion"><svg aria-hidden="true"><use href="#elz-btn-3"/></svg></kbd></th>
@@ -1319,6 +1391,10 @@ python platform/desktop/build_sim.py</code></pre>
             <tr>
               <th scope="row"><kbd class="k-d">D</kbd></th>
               <td>Auto Save on/off (restores your live session on power-up).</td>
+            </tr>
+            <tr>
+              <th scope="row"><kbd>OK</kbd> on SETUP</th>
+              <td>Opens the built-in Credits card (press <kbd>OK</kbd> or <kbd>CLR</kbd> to close).</td>
             </tr>
             <tr>
               <th scope="row">USB-C</th>

@@ -43,6 +43,8 @@ public:
     void quad_bezier(int x0, int y0, int cx, int cy, int x1, int y1, uint16_t color, bool thick = false);
     void circle(int cx, int cy, int r, uint16_t color);
     void fill_circle(int cx, int cy, int r, uint16_t color);
+    void fill_poly(const int16_t* xs, const int16_t* ys, int n, uint16_t color);
+    void stroke_poly(const int16_t* xs, const int16_t* ys, int n, uint16_t color, bool thick = false);
 
     /* Procedural Retrofuture Shaded Sprite Blitters (zero-heap, auto RGB/BGR, 4-bit alpha!) */
     void draw_sprite(const art::RleSprite& sp, int x0, int y0);

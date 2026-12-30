@@ -1,6 +1,8 @@
 #include "ui_views.h"
 #include "art_sprites.h"
 #include "../core/audio/wavetable_bank.h"
+#include "../core/audio/multisample_bank.h"
+#include "../core/audio/macro_engine.h"
 #include <math.h>
 
 namespace elz {
@@ -9,7 +11,7 @@ namespace ui {
 static const char* WAVE_NAMES[WAVE_COUNT]      = {"SINE", "TRI", "SAW", "SQR", "SUB", "NOISE"};
 static const char* MOD_NAMES[MOD_TARGET_COUNT] = {"CUT", "RES", "PCH", "SHP", "LYB", "PAN"};
 static const char* LFO_NAMES[LFO_COUNT]        = {"SIN", "TRI", "SAW", "SQR"};
-static const char* ENG_SHORT[ENGINE_COUNT]     = {"SYNTH", "STR", "SMP", "DRM", "WAVE"};
+static const char* ENG_SHORT[ENGINE_COUNT]     = {"SYN", "STR", "SMP", "DRM", "WT", "MLT", "LAB"};
 
 /* Whisper-minimal top status strip floating directly on pure #000000 black */
 static void draw_minimal_header(Canvas& g, const GrooveboxApp& app, const char* title, uint32_t now_ms) {
@@ -84,9 +86,10 @@ static void draw_minimal_header(Canvas& g, const GrooveboxApp& app, const char* 
 
 /* Bare minimal tab strip floating on pure #000000 black (no underlines!) */
 static void draw_min_tabs(Canvas& g, const char* const* labels, int count, int active, uint16_t accent) {
-    int slot_w = (LCD_W - 20) / count;
+    int pad = (count >= 6) ? 6 : 10;
+    int slot_w = (LCD_W - pad * 2) / count;
     for (int i = 0; i < count; i++) {
-        int cx = 10 + i * slot_w + slot_w / 2;
+        int cx = pad + i * slot_w + slot_w / 2;
         bool act = (i == active);
         g.text_center(cx, 26, labels[i], act ? accent : col::DIM, 1);
     }
@@ -314,7 +317,8 @@ static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
          *                   VIOLET(D)=SUB (-1 oct sub baseline) */
         const bool retro = (app.settings.ui_style == STYLE_RETRO);
         const int wt_n   = WavetableBank::num_tables();
-        const int tbl_a  = ((int)app.patch.wt_p.table_a < wt_n) ? (int)app.patch.wt_p.table_a : 0;
+        const int ta_raw = app.patch.wt_p.get_table_a();
+        const int tbl_a  = (ta_raw >= 0 && ta_raw < wt_n) ? ta_raw : 0;
         const float pos_knob = dsp::clampf(app.patch.wt_p.pos_a, 0.0f, 1.0f);
         const float pos_live = dsp::clampf(app.sound.wt_live_pos(), 0.0f, 1.0f);
         const float det_amt  = dsp::clampf(app.patch.wt_p.detune, 0.0f, 1.0f);
@@ -324,15 +328,21 @@ static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         const float inv_wk   = 0.5f / warp_k;
         const float inv_1mwk = 0.5f / (1.0f - warp_k);
 
-        /* Crisp Wavetable Header Badge (e.g., "07 FORMANT2" or "07 VOWEL FORM") */
+        /* Crisp Wavetable Header Badge (2-digit "07 FORMANT" or 3-digit "150 SERUM BASS" up to 512!) */
         char hdr_lbl[24];
         int n1 = tbl_a + 1;
-        hdr_lbl[0] = (char)('0' + (n1 / 10));
-        hdr_lbl[1] = (char)('0' + (n1 % 10));
-        hdr_lbl[2] = ' ';
+        int hi = 0;
+        if (n1 >= 100) {
+            hdr_lbl[hi++] = (char)('0' + ((n1 / 100) % 10));
+            hdr_lbl[hi++] = (char)('0' + ((n1 / 10) % 10));
+            hdr_lbl[hi++] = (char)('0' + (n1 % 10));
+        } else {
+            hdr_lbl[hi++] = (char)('0' + (n1 / 10));
+            hdr_lbl[hi++] = (char)('0' + (n1 % 10));
+        }
+        hdr_lbl[hi++] = ' ';
         const char* nm = WavetableBank::table_name(tbl_a);
-        int hi = 3;
-        while (nm[hi - 3] && hi < 22) { hdr_lbl[hi] = nm[hi - 3]; hi++; }
+        for (int k = 0; nm[k] && hi < 22; k++) hdr_lbl[hi++] = nm[k];
         hdr_lbl[hi] = '\0';
         g.text_center(120, 46, hdr_lbl, col::ENC_BLUE, 1);
 
@@ -451,7 +461,14 @@ static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
             }
         }
 
-        b0[0] = (char)('0' + (n1 / 10)); b0[1] = (char)('0' + (n1 % 10)); b0[2] = '\0';
+        if (n1 >= 100) {
+            b0[0] = (char)('0' + ((n1 / 100) % 10));
+            b0[1] = (char)('0' + ((n1 / 10) % 10));
+            b0[2] = (char)('0' + (n1 % 10));
+            b0[3] = '\0';
+        } else {
+            b0[0] = (char)('0' + (n1 / 10)); b0[1] = (char)('0' + (n1 % 10)); b0[2] = '\0';
+        }
         Canvas::fmt_pct(pos_knob, b1, sizeof(b1));
         Canvas::fmt_pct(det_amt,  b2, sizeof(b2));
         Canvas::fmt_pct(sub_amt,  b3, sizeof(b3));
@@ -459,6 +476,593 @@ static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         g.draw_knob_min(1, "POS", b1, col::ENC_MINT);
         g.draw_knob_min(2, "DET", b2, col::ENC_WHITE);
         g.draw_knob_min(3, "SUB", b3, col::ENC_CORAL);
+
+    } else if (app.patch.engine == ENGINE_MULTISAMPLE) {
+        /* Velocity-Layered SD / SFZ + OP-XY Live Multisampler: 2D Key x Velocity Strata Matrix!
+         * Strict Color Map: CYAN(A)=INST, ORANGE(B)=V.BS (velocity bias split heights),
+         *                   PINK(C)=WARM (vintage tape flutter wave), VIOLET(D)=CUT (active zone bottom cutoff) */
+        const int n_inst = MultisampleBank::num_instruments();
+        const int inst   = ((int)app.patch.multi_p.inst_idx < n_inst) ? (int)app.patch.multi_p.inst_idx : 0;
+        const float vbias = dsp::clampf(app.patch.multi_p.vel_bias, -1.0f, 1.0f);
+        const float warm  = dsp::clampf(app.patch.multi_p.drift_warmth, 0.0f, 1.0f);
+        const bool is_live_ws  = MultisampleBank::is_live_workspace();
+        const bool is_live_rec = MultisampleBank::is_live_recording();
+        const bool has_edits   = MultisampleBank::has_live_edits();
+        const bool is_empty    = MultisampleBank::is_empty_instrument(inst);
+        const bool is_draft    = MultisampleBank::is_draft_instrument(inst);
+        const int  armed_cnt   = MultisampleBank::armed_zone_count();
+
+        /* Instrument Header Badge (e.g. "01 VINTAGE EP", "04 LIVE DRAFT *", or "05 EMPTY") */
+        char hdr_lbl[24];
+        int n1 = inst + 1;
+        hdr_lbl[0] = (char)('0' + (n1 / 10));
+        hdr_lbl[1] = (char)('0' + (n1 % 10));
+        hdr_lbl[2] = ' ';
+        const char* nm = is_empty ? "EMPTY" : (is_draft ? "LIVE DRAFT" : (is_live_ws ? "LIVE DRAFT" : MultisampleBank::instrument_name(inst)));
+        int hi = 3;
+        while (nm[hi - 3] && hi < 20) { hdr_lbl[hi] = nm[hi - 3]; hi++; }
+        if (has_edits && !is_empty && hi < 22) { hdr_lbl[hi++] = ' '; hdr_lbl[hi++] = '*'; }
+        hdr_lbl[hi] = '\0';
+        g.text_center(120, 42, hdr_lbl, is_live_rec ? col::REC_RED : (is_draft ? col::ENC_WHITE : col::ENC_BLUE), 1);
+        if (!is_live_ws && MultisampleBank::is_sd_instrument(inst)) {
+            g.text_right(228, 42, "SD", col::ENC_MINT, 1);
+        } else if (is_draft) {
+            g.text_right(228, 42, "TMP", col::ENC_WHITE, 1);
+        }
+
+        /* Compact OP-XY Live Sampling Status Strip at y=56 (X:SRC, live level bar / ARM:N, Target Key + Y:1Z..4Z!) */
+        {
+            float in_lvl = dsp::clampf((app.peak_in_l > app.peak_in_r ? app.peak_in_l : app.peak_in_r) * 1.35f, 0.0f, 1.0f);
+            bool tape_src = (app.sample_src == 1);
+            bool usb_in   = (!tape_src && app.usb_audio_rx_active);
+            bool mic_mode = (app.settings.aux_in_gain > 0.45f);
+            const char* src_lbl = tape_src ? "X:TAPE" : (usb_in ? "X:USB" : (mic_mode ? "X:MIC" : "X:AUX"));
+            uint16_t src_col = is_live_rec ? col::REC_RED : (tape_src ? col::AMBER : col::ENC_BLUE);
+            g.text(16, 56, src_lbl, src_col, 1);
+
+            if (!is_live_rec && armed_cnt > 0) {
+                char atag[12];
+                atag[0] = 'A'; atag[1] = 'R'; atag[2] = 'M'; atag[3] = ':';
+                Canvas::fmt_int(armed_cnt, atag + 4, 4);
+                g.text(68, 56, atag, col::REC_RED, 1);
+            } else {
+                const int lmx = 66, lmw = 50, lmy = 59;
+                g.hline(lmx, lmy, lmw, col::GRID);
+                int mf = (int)(in_lvl * (float)lmw);
+                if (mf > 0) {
+                    uint16_t mcol = (in_lvl > 0.90f) ? col::REC_RED : (tape_src ? col::AMBER : col::ENC_BLUE);
+                    g.fill_rect(lmx, lmy - 1, mf, 3, mcol);
+                }
+            }
+
+            static const char* const NNAMES[12] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+            static const char* const LNAMES[4]  = {"Y:1Z", "Y:2Z", "Y:3Z", "Y:4Z"};
+            static const uint16_t LCOLS[4]      = {col::TEXT, col::ENC_BLUE, col::ENC_MINT, col::ENC_WHITE};
+            int tgt_n = is_live_rec ? (int)MultisampleBank::live_rec_root_note() : (int)app.mlt_target_note;
+            int oct_n = (tgt_n / 12) - 1;
+            const char* nn = NNAMES[tgt_n % 12];
+            uint8_t yl = (app.mlt_rec_layer >= 1u && app.mlt_rec_layer <= 4u) ? (uint8_t)(app.mlt_rec_layer - 1u) : 0u;
+            char rtag[16];
+            int ri = 0;
+            if (is_live_rec) {
+                rtag[ri++] = 'R'; rtag[ri++] = 'E'; rtag[ri++] = 'C'; rtag[ri++] = ' ';
+            }
+            for (int k = 0; nn[k] && ri < 12; k++) rtag[ri++] = nn[k];
+            if (oct_n < 0) { rtag[ri++] = '-'; oct_n = -oct_n; }
+            rtag[ri++] = (char)('0' + (oct_n % 10));
+            if (!is_live_rec) {
+                rtag[ri++] = ' ';
+                const char* ln = LNAMES[yl];
+                for (int k = 0; ln[k] && ri < 15; k++) rtag[ri++] = ln[k];
+            }
+            rtag[ri] = '\0';
+            uint16_t rcol = is_live_rec ? col::REC_RED : LCOLS[yl];
+            g.text_right(224, 56, rtag, rcol, 1);
+        }
+
+        /* 2D Key (X: MIDI 36..96) x Velocity (Y: 0..127) Strata Canvas */
+        const int mx = 16, my = 70, mw = 208, mh = 144;
+        g.stroke_rect(mx, my, mw, mh, col::GRID);
+
+        /* Subtle 5-octave keyboard ticks along bottom edge of strata */
+        for (int oct = 0; oct <= 5; oct++) {
+            int kx = mx + (oct * mw) / 5;
+            g.vline(kx, my + mh + 2, 5, col::DIM);
+        }
+
+        /* Draw every loaded MultiZone as crisp velocity-layered strata blocks! */
+        const int nz = MultisampleBank::active_zone_count();
+        const MultiZone* zs = MultisampleBank::active_zones();
+        const int last_z = MultisampleBank::last_zone_idx();
+        static const uint16_t LAYER_COL[4] = {col::DIM, col::ENC_BLUE, col::ENC_MINT, col::ENC_WHITE};
+
+        auto note_to_x = [&](int midi_n) -> int {
+            float u = dsp::clampf(((float)midi_n - 36.0f) / 60.0f, 0.0f, 1.0f);
+            return mx + (int)(u * (float)mw + 0.5f);
+        };
+        auto vel_to_y = [&](int vel) -> int {
+            float v = dsp::clampf((float)vel / 127.0f, 0.0f, 1.0f);
+            return my + mh - (int)(v * (float)mh + 0.5f);
+        };
+
+        /* Subtle target-key recording caret along bottom keyboard rail (OP-XY style!) */
+        {
+            int tx = note_to_x((int)(is_live_rec ? MultisampleBank::live_rec_root_note() : app.mlt_target_note));
+            uint16_t tc = is_live_rec ? col::REC_RED : col::ENC_BLUE;
+            g.vline(tx, my + mh + 1, 7, tc);
+            g.fill_circle(tx, my + mh + 4, 2, tc);
+        }
+
+        if (nz == 0 && !is_live_rec) {
+            g.text_center(120, my + mh / 2 - 4, "FN:ARM  OK:REC", col::MUTED, 1);
+        }
+
+        /* Effective physical velocity bounds shifted by ORANGE (B = V.BS: adj_v = raw_v + bias_i -> raw_v = v - bias_i)! */
+        const int vbias_i = (int)(vbias * 48.0f);
+        auto bias_vel_y = [&](int v, bool is_lo) -> int {
+            if (is_lo && v <= 0)    return vel_to_y(0);
+            if (!is_lo && v >= 127) return vel_to_y(127);
+            return vel_to_y(dsp::clampi(v - vbias_i, 0, 127));
+        };
+
+        auto stroke_dashed_rect = [&](int rx, int ry, int rw, int rh, uint16_t c) {
+            if (rw <= 1 || rh <= 1) return;
+            for (int px = rx; px < rx + rw; px += 6) {
+                int seg = (px + 3 <= rx + rw) ? 3 : (rx + rw - px);
+                g.hline(px, ry, seg, c);
+                g.hline(px, ry + rh - 1, seg, c);
+            }
+            for (int py = ry; py < ry + rh; py += 6) {
+                int seg = (py + 3 <= ry + rh) ? 3 : (ry + rh - py);
+                g.vline(rx, py, seg, c);
+                g.vline(rx + rw - 1, py, seg, c);
+            }
+        };
+
+        int split_ys[6];
+        int n_splits = 0;
+        for (int zi = 0; zi < nz; zi++) {
+            const MultiZone& z = zs[zi];
+            int x0 = note_to_x((int)z.lo_key);
+            int x1 = note_to_x((int)z.hi_key + 1);
+            int y1 = bias_vel_y((int)z.lo_vel, true);
+            int y0 = bias_vel_y((int)z.hi_vel, false);
+            if (x1 <= x0 + 2) x1 = x0 + 3;
+
+            /* If this is the bottom-most zone on its key column and lo_vel > 0, shade the SILENCE floor below it! */
+            if (z.lo_vel > 0u && y1 < my + mh - 1) {
+                bool has_below = false;
+                for (int oi = 0; oi < nz; oi++) {
+                    if (oi != zi && zs[oi].lo_key == z.lo_key && zs[oi].hi_key == z.hi_key && zs[oi].lo_vel < z.lo_vel) {
+                        has_below = true;
+                        break;
+                    }
+                }
+                if (!has_below) {
+                    int fy0 = (y1 > my) ? (y1 + 2) : (my + 2);
+                    int fy1 = my + mh - 1;
+                    for (int hy = fy0; hy < fy1; hy += 4) {
+                        for (int hx = x0 + 2 + ((hy & 4) ? 2 : 0); hx < x1 - 2; hx += 6) {
+                            int sw = (hx + 3 < x1 - 1) ? 3 : (x1 - 1 - hx);
+                            if (sw > 0) g.hline(hx, hy, sw, rgb565(34, 18, 46));
+                        }
+                    }
+                }
+            }
+
+            if (y1 <= y0 + 1) continue; /* Zone completely biased past floor/ceiling */
+            const bool hit   = (zi == last_z);
+            const bool armed = MultisampleBank::is_zone_armed(zi);
+            const bool empty = (z.length < 4u);
+            uint16_t lc = armed ? col::REC_RED : (hit ? col::TEXT : LAYER_COL[z.vel_layer & 3u]);
+            if ((hit || armed) && y1 > y0 + 2) {
+                uint16_t fill_c = armed ? rgb565(56, 12, 24)
+                                        : (empty ? rgb565(12, 20, 30) : rgb565(18, 30, 42));
+                g.fill_rect(x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, fill_c);
+            }
+            if (empty && !armed) {
+                stroke_dashed_rect(x0, y0, x1 - x0, y1 - y0, lc);
+                if (x1 - x0 >= 14 && y1 - y0 >= 12) {
+                    g.fill_circle((x0 + x1) / 2, (y0 + y1) / 2, 1, hit ? col::ENC_BLUE : col::DIM);
+                }
+            } else {
+                g.stroke_rect(x0, y0, x1 - x0, y1 - y0, lc);
+                if (armed && x1 - x0 >= 6 && y1 - y0 >= 6) {
+                    /* Crisp armed corner pip so toggled zones pop immediately! */
+                    g.fill_rect(x0 + 2, y0 + 2, 3, 3, col::REC_RED);
+                }
+                if (!empty) {
+                    /* Root pitch center pip along zone floor */
+                    int rx = note_to_x((int)z.root_note);
+                    if (rx > x0 + 1 && rx < x1 - 1 && y1 - y0 >= 6) {
+                        g.vline(rx, y1 - 4, 3, hit ? col::ENC_BLUE : col::GRID);
+                    }
+                }
+            }
+            /* Collect interior velocity split thresholds for ORANGE (B = V.BS) edge handles */
+            if (z.hi_vel < 127u && y0 > my + 2 && y0 < my + mh - 2 && n_splits < 6) {
+                bool dup = false;
+                for (int k = 0; k < n_splits; k++) if (split_ys[k] == y0) { dup = true; break; }
+                if (!dup) split_ys[n_splits++] = y0;
+            }
+        }
+
+        /* VIOLET (D = CUT): Bold bottom-cutoff bar on the currently highlighted zone (active in all 1Z..4Z modes!) */
+        if (!is_live_rec && last_z >= 0 && last_z < nz) {
+            const MultiZone& az = zs[last_z];
+            int ax0 = note_to_x((int)az.lo_key);
+            int ax1 = note_to_x((int)az.hi_key + 1);
+            if (ax1 <= ax0 + 2) ax1 = ax0 + 3;
+            int ay1 = bias_vel_y((int)az.lo_vel, true);
+            int ay0 = bias_vel_y((int)az.hi_vel, false);
+            if (ay1 > ay0 + 1) {
+                g.hline(ax0, ay1, ax1 - ax0, col::ENC_CORAL);
+                if (ay1 - 1 > ay0) g.hline(ax0 + 1, ay1 - 1, ax1 - ax0 - 2, col::ENC_CORAL);
+                g.fill_rect(ax0, ay1 - 2, 3, 3, col::ENC_CORAL);
+                if (ax1 - 3 >= ax0) g.fill_rect(ax1 - 3, ay1 - 2, 3, 3, col::ENC_CORAL);
+            }
+        }
+
+        /* Live Recording Red Progress Sweep: renders simultaneously across EVERY armed zone being recorded! */
+        if (is_live_rec) {
+            uint32_t maxf = MultisampleBank::live_rec_max_frames();
+            float prog = (maxf > 0u) ? dsp::clampf((float)MultisampleBank::live_rec_frames() / (float)maxf, 0.0f, 1.0f) : 0.0f;
+            for (int zi = 0; zi < nz; zi++) {
+                if (!MultisampleBank::is_zone_recording(zi)) continue;
+                const MultiZone& rz = zs[zi];
+                int rx0 = note_to_x((int)rz.lo_key);
+                int rx1 = note_to_x((int)rz.hi_key + 1);
+                if (rx1 <= rx0 + 3) rx1 = rx0 + 4;
+                int ry1 = bias_vel_y((int)rz.lo_vel, true);
+                int ry0 = bias_vel_y((int)rz.hi_vel, false);
+                if (ry1 > ry0 + 2) {
+                    int inner_w = rx1 - rx0 - 2;
+                    int rw = (int)(prog * (float)inner_w + 0.5f);
+                    if (rw < 2 && MultisampleBank::live_rec_frames() > 0u) rw = 2;
+                    if (rw > inner_w) rw = inner_w;
+                    if (rw > 0) {
+                        g.fill_rect(rx0 + 1, ry0 + 1, rw, ry1 - ry0 - 2, rgb565(96, 16, 22));
+                        g.vline(rx0 + 1 + rw - 1, ry0 + 1, ry1 - ry0 - 2, col::REC_RED);
+                    }
+                    g.stroke_rect(rx0, ry0, rx1 - rx0, ry1 - ry0, col::REC_RED);
+                }
+            }
+        }
+
+        /* ORANGE (B = V.BS): Crisp split-threshold edge handles sliding live with velocity band heights! */
+        for (int k = 0; k < n_splits; k++) {
+            int sy = split_ys[k];
+            g.fill_rect(mx - 4, sy - 1, 5, 3, col::ENC_MINT);
+            g.fill_rect(mx + mw - 1, sy - 1, 5, 3, col::ENC_MINT);
+        }
+
+        /* PINK (C = WARM): Vintage tape wow/warmth ripple ribbon along the bottom rail (y=234) */
+        {
+            const int wy = 234;
+            const float wh = 1.5f + warm * 8.5f;
+            const float wph = (float)now_ms * 0.0022f;
+            int px = mx, py = wy;
+            for (int i = 0; i <= 48; i++) {
+                float u = (float)i / 48.0f;
+                int sx = mx + (i * mw) / 48;
+                int sy = wy - (int)(sinf(u * dsp::TWO_PI * 3.0f + wph) * wh);
+                if (i > 0) g.line(px, py, sx, sy, (warm > 0.03f) ? col::ENC_WHITE : col::GRID);
+                px = sx; py = sy;
+            }
+        }
+
+        /* Live Played Note / Physical-Velocity Crosshair (dim violet X when velocity falls into silence floor!) */
+        if (!is_live_rec) {
+            uint8_t hn = MultisampleBank::last_hit_note();
+            uint8_t hv = MultisampleBank::last_hit_raw_vel();
+            int hx = note_to_x((int)hn);
+            int hy = vel_to_y((int)hv);
+            if (MultisampleBank::last_hit_silent()) {
+                g.circle(hx, hy, 4, col::ENC_CORAL);
+                g.line(hx - 2, hy - 2, hx + 2, hy + 2, col::DIM);
+                g.line(hx - 2, hy + 2, hx + 2, hy - 2, col::DIM);
+            } else {
+                g.circle(hx, hy, 5, col::ENC_BLUE);
+                g.fill_circle(hx, hy, 2, col::TEXT);
+            }
+        }
+
+        /* Compact Zone/Layer Info Tag at top-right of strata */
+        {
+            char zinfo[14];
+            Canvas::fmt_int(MultisampleBank::active_vel_layers(), zinfo, 4);
+            int l = 0; while (zinfo[l]) l++;
+            zinfo[l++] = 'L'; zinfo[l++] = ' ';
+            Canvas::fmt_int(nz, zinfo + l, 4);
+            while (zinfo[l]) l++;
+            zinfo[l++] = 'Z'; zinfo[l] = '\0';
+            g.text_right(mx + mw - 3, my + 4, zinfo, col::MUTED, 1);
+            if (app.patch.multi_p.vel_xfade) {
+                g.text(mx + 4, my + 4, "XFADE", col::ENC_BLUE, 1);
+            }
+        }
+
+        if (is_empty) {
+            b0[0] = 'E'; b0[1] = 'M'; b0[2] = 'P'; b0[3] = '\0';
+        } else if (is_draft || is_live_ws) {
+            b0[0] = 'T'; b0[1] = 'M'; b0[2] = 'P'; b0[3] = '\0';
+        } else {
+            b0[0] = (char)('0' + (n1 / 10)); b0[1] = (char)('0' + (n1 % 10)); b0[2] = '\0';
+        }
+        Canvas::fmt_signed((int32_t)(vbias * 100.0f), b1, sizeof(b1));
+        Canvas::fmt_pct(warm, b2, sizeof(b2));
+        if (nz == 0) {
+            b3[0] = '-'; b3[1] = '-'; b3[2] = '-'; b3[3] = '\0';
+        } else {
+            Canvas::fmt_int((int32_t)MultisampleBank::active_zone_lo_vel(), b3, sizeof(b3));
+        }
+        g.draw_knob_min(0, "INST", b0, col::ENC_BLUE);
+        g.draw_knob_min(1, "V.BS", b1, col::ENC_MINT);
+        g.draw_knob_min(2, "WARM", b2, col::ENC_WHITE);
+        g.draw_knob_min(3, "CUT",  b3, col::ENC_CORAL);
+
+    } else if (app.patch.engine == ENGINE_MACRO) {
+        /* Open-XY / Mutable Instruments-Inspired 8-Machine Macro Synth!
+         * Strict Color Map: CYAN(A)=MCHN, ORANGE(B)=HARM, PINK(C)=TIMB, VIOLET(D)=MRPH */
+        const bool retro = (app.settings.ui_style == STYLE_RETRO);
+        const int mach = ((int)app.patch.macro_p.machine < (int)MACRO_MACHINE_COUNT)
+                       ? (int)app.patch.macro_p.machine : 0;
+        const float harm = dsp::clampf(app.patch.macro_p.harmonics, 0.0f, 1.0f);
+        const float timb = dsp::clampf(app.patch.macro_p.timbre,    0.0f, 1.0f);
+        const float mrph = dsp::clampf(app.patch.macro_p.morph,     0.0f, 1.0f);
+        const float live = app.sound.last_env_value();
+        const float t_s  = (float)now_ms * 0.001f;
+
+        /* Crisp Machine Header (e.g. "02 BRAIDS FLD") */
+        char hdr_lbl[24];
+        int m1 = mach + 1;
+        hdr_lbl[0] = '0';
+        hdr_lbl[1] = (char)('0' + m1);
+        hdr_lbl[2] = ' ';
+        const char* mnm = MacroEngine::machine_name(mach);
+        int hi = 3;
+        while (mnm[hi - 3] && hi < 22) { hdr_lbl[hi] = mnm[hi - 3]; hi++; }
+        hdr_lbl[hi] = '\0';
+        g.text_center(120, 44, hdr_lbl, col::ENC_BLUE, 1);
+
+        const int cx = 120, cy = 152;
+
+        if (mach == MACRO_BRAIDS_CSW) {
+            /* 1. BRAIDS CSW: Twin Interlocking CS-80 Dual-Saw Phase-Morph Ribbons */
+            const int ox = 18, ow = 204;
+            g.hline(ox, cy, ow, col::GRID);
+            const float cyc = 2.0f + harm * 2.0f;
+            const float asym = 0.08f + mrph * 0.84f;
+            for (int w = 0; w < 2; w++) {
+                uint16_t wc = (w == 0) ? col::ENC_WHITE : col::ENC_BLUE;
+                float shift = (w == 0) ? 0.0f : (0.12f + timb * 0.38f + t_s * 0.15f);
+                int px = ox, py = cy;
+                for (int i = 0; i <= 64; i++) {
+                    float u = (float)i / 64.0f;
+                    float p = u * cyc + shift;
+                    p -= (float)((int)p);
+                    float tri = (p < asym) ? (p / asym) : ((1.0f - p) / (1.0f - asym));
+                    float v = (tri * 2.0f - 1.0f) * (1.0f - 0.35f * (float)w);
+                    int sx = ox + (i * ow) / 64;
+                    int sy = cy - (int)(v * (42.0f + live * 16.0f));
+                    if (i > 0) {
+                        if (w == 0 && retro) g.line_glow(px, py, sx, sy, wc, wc);
+                        else                 g.line_thick(px, py, sx, sy, wc);
+                    }
+                    px = sx; py = sy;
+                }
+            }
+            /* ORANGE (HARM) interval ticks + VIOLET (MRPH) symmetry cursor */
+            int mx = ox + (int)(asym * (float)ow / cyc);
+            g.vline(mx, cy - 58, 116, col::ENC_CORAL);
+            g.fill_circle(mx, cy, 3, col::ENC_CORAL);
+            g.fill_circle(ox + (int)(harm * (float)ow), cy + 56, 3, col::ENC_MINT);
+
+        } else if (mach == MACRO_BRAIDS_FOLD) {
+            /* 2. BRAIDS FLD: West-Coast Buchla Wavefolder Folding Between Violet Threshold Rails! */
+            const int ox = 18, ow = 204;
+            const int rail_h = 54 - (int)(timb * 20.0f);
+            g.hline(ox, cy - rail_h, ow, col::ENC_CORAL);
+            g.hline(ox, cy + rail_h, ow, col::ENC_CORAL);
+            g.hline(ox, cy, ow, col::GRID);
+            const float gain = 1.0f + timb * 4.5f + live * 0.8f;
+            const float bias = (mrph - 0.5f) * 1.1f;
+            int px = ox, py = cy;
+            for (int i = 0; i <= 72; i++) {
+                float u = (float)i / 72.0f;
+                float s = sinf(u * dsp::TWO_PI * (1.0f + harm * 1.5f) + t_s * 0.8f) * gain + bias;
+                /* Authentic triangle wavefolder reflection */
+                while (s > 1.0f || s < -1.0f) {
+                    if (s > 1.0f)  s = 2.0f - s;
+                    if (s < -1.0f) s = -2.0f - s;
+                }
+                int sx = ox + (i * ow) / 72;
+                int sy = cy - (int)(s * (float)rail_h);
+                if (i > 0) {
+                    if (retro) g.line_glow(px, py, sx, sy, col::ENC_WHITE, col::ENC_BLUE);
+                    else       g.line_thick(px, py, sx, sy, col::ENC_WHITE);
+                }
+                px = sx; py = sy;
+            }
+            /* ORANGE (HARM) harmonic harmonic marker */
+            int hx = ox + (int)(harm * (float)ow);
+            g.fill_circle(hx, cy - rail_h, 3, col::ENC_MINT);
+
+        } else if (mach == MACRO_FM_2OP) {
+            /* 3. 2-OP FM: Orbital Carrier + Modulator Lissajous Phase-Modulation Diagram! */
+            const float ratio = 1.0f + (float)((int)(harm * 5.0f + 0.5f));
+            const float idx   = 0.4f + timb * 3.8f + live * 0.6f;
+            g.circle(cx, cy, 56, col::GRID);
+            g.circle(cx, cy, 24 + (int)(mrph * 22.0f), col::ENC_CORAL);
+            int px = 0, py = 0;
+            for (int i = 0; i <= 72; i++) {
+                float a = ((float)i / 72.0f) * dsp::TWO_PI;
+                float pm = a + idx * sinf(a * ratio + t_s * 1.2f);
+                float r  = 40.0f + 22.0f * cosf(pm);
+                int sx = cx + (int)(cosf(a) * r);
+                int sy = cy + (int)(sinf(a) * r);
+                if (i > 0) {
+                    if (retro) g.line_glow(px, py, sx, sy, col::ENC_WHITE, col::ENC_BLUE);
+                    else       g.line_thick(px, py, sx, sy, col::ENC_WHITE);
+                }
+                px = sx; py = sy;
+            }
+            /* Modulator satellite orb orbiting along ORANGE ratio circle */
+            float oa = t_s * (1.2f + harm * 3.0f);
+            g.fill_circle(cx + (int)(cosf(oa) * 56.0f), cy + (int)(sinf(oa) * 56.0f), 4, col::ENC_MINT);
+
+        } else if (mach == MACRO_FM_4OP) {
+            /* 4. 4-OP FM: Live 4-Operator Topology Block Graph matching FM4_RATIOS[6]! */
+            int alg = (int)(harm * 5.99f);
+            if (alg < 0) alg = 0;
+            if (alg > 5) alg = 5;
+            static const char* ALG_NAMES[6] = {"DX EP", "DX BRASS", "ORGAN", "BELL PAD", "FM CHIME", "FM BASS"};
+            g.text_center(120, 62, ALG_NAMES[alg], col::ENC_MINT, 1);
+
+            /* Two Parallel Stereo Mod->Carrier Pairs (Op1->Op2 Left + Op3->Op4 Right) */
+            int nx[4] = { 74, 74, 166, 166 };
+            int ny[4] = { 108, 194, 108, 194 };
+            g.line_thick(nx[0], ny[0], nx[1], ny[1], col::ENC_WHITE);
+            g.line_thick(nx[2], ny[2], nx[3], ny[3], col::ENC_WHITE);
+            if (alg == 1 || alg == 5) {
+                /* Cross-coupled visual link for bold Brass / Bass harmonic richness */
+                g.line(nx[0], ny[0], nx[3], ny[3], col::GRID);
+            }
+
+            /* Self-feedback loops on Modulators 1 & 3 scaling with MRPH (VIOLET) */
+            g.circle(nx[0] - 14, ny[0] - 12, 6 + (int)(mrph * 8.0f), col::ENC_CORAL);
+            g.circle(nx[2] + 14, ny[2] - 12, 6 + (int)(mrph * 8.0f), col::ENC_CORAL);
+
+            /* Operator boxes (1..4) with glowing modulation meter ring (TIMB) */
+            for (int op = 0; op < 4; op++) {
+                bool is_car = (op == 1 || op == 3);
+                uint16_t oc = is_car ? col::ENC_BLUE : col::ENC_WHITE;
+                int rad = 14 + (int)((is_car ? live : timb) * 5.0f);
+                g.fill_rect(nx[op] - 12, ny[op] - 12, 24, 24, col::BG);
+                g.stroke_rect(nx[op] - 12, ny[op] - 12, 24, 24, oc);
+                if (timb > 0.1f) g.circle(nx[op], ny[op], rad, is_car ? col::GRID : col::ENC_WHITE);
+                char ol[2] = {(char)('1' + op), '\0'};
+                g.text_center(nx[op], ny[op] - 4, ol, col::TEXT, 1);
+            }
+
+        } else if (mach == MACRO_CHORD) {
+            /* 5. CHORD: 12-Tone Pitch-Class Constellation Polygon matching CHORD_SEMI[11]! */
+            static const int8_t CHORD_IV[11][4] = {
+                {0, 12, 0, 12}, {0, 7, 12, 19}, {0, 5, 7, 12}, {0, 3, 7, 12},
+                {0, 3, 7, 10},  {0, 3, 7, 14},  {0, 3, 10, 17},{0, 4, 7, 12},
+                {0, 4, 7, 11},  {0, 4, 7, 14},  {0, 4, 9, 14}
+            };
+            int ci = (int)(harm * 10.99f);
+            if (ci < 0) ci = 0;
+            if (ci > 10) ci = 10;
+            g.text_center(120, 62, MacroEngine::chord_name(harm), col::ENC_MINT, 1);
+
+            const float cr = 54.0f + timb * 8.0f;
+            g.circle(cx, cy + 6, (int)cr, col::GRID);
+            for (int k = 0; k < 12; k++) {
+                float a = -dsp::PI * 0.5f + ((float)k / 12.0f) * dsp::TWO_PI;
+                g.fill_circle(cx + (int)(cosf(a) * cr), cy + 6 + (int)(sinf(a) * cr), 2, col::DIM);
+            }
+            int vx[4], vy[4];
+            for (int v = 0; v < 4; v++) {
+                int pc = CHORD_IV[ci][v] % 12;
+                float a = -dsp::PI * 0.5f + ((float)pc / 12.0f) * dsp::TWO_PI;
+                float r = cr * (0.78f + 0.22f * ((float)(v & 1) + mrph * 0.3f));
+                if (r > cr) r = cr;
+                vx[v] = cx + (int)(cosf(a) * r);
+                vy[v] = cy + 6 + (int)(sinf(a) * r);
+            }
+            for (int v = 0; v < 4; v++) {
+                int vn = (v + 1) & 3;
+                if (retro) g.line_glow(vx[v], vy[v], vx[vn], vy[vn], col::ENC_WHITE, col::ENC_CORAL);
+                else       g.line_thick(vx[v], vy[v], vx[vn], vy[vn], col::ENC_WHITE);
+            }
+            for (int v = 0; v < 4; v++) {
+                g.fill_circle(vx[v], vy[v], 4, (v == 0) ? col::ENC_BLUE : col::ENC_MINT);
+            }
+
+        } else if (mach == MACRO_SUPER_DRONE) {
+            /* 6. SUPER DRONE: 7-Oscillator Solar Orbital Swarm! */
+            const int n_orbs = 7;
+            for (int o = 0; o < n_orbs; o++) {
+                float u = ((float)o / 6.0f) - 0.5f;
+                float rx = 26.0f + fabsf(u) * (46.0f + timb * 42.0f);
+                float ry = 18.0f + (1.0f - fabsf(u)) * (32.0f + mrph * 26.0f);
+                float tilt = u * (0.35f + harm * 1.4f) + t_s * (0.25f + u * 0.4f);
+                float ct = cosf(tilt), st = sinf(tilt);
+                uint16_t oc = (o == 3) ? col::ENC_BLUE : ((o & 1) ? col::ENC_WHITE : col::ENC_CORAL);
+                int px = 0, py = 0;
+                for (int s = 0; s <= 28; s++) {
+                    float a = ((float)s / 28.0f) * dsp::TWO_PI;
+                    float ex = cosf(a) * rx;
+                    float ey = sinf(a) * ry;
+                    int sx = cx + (int)(ex * ct - ey * st);
+                    int sy = cy + (int)(ex * st + ey * ct);
+                    if (s > 0) g.line(px, py, sx, sy, oc);
+                    px = sx; py = sy;
+                }
+            }
+            g.fill_circle(cx, cy, 5 + (int)(live * 5.0f), col::ENC_MINT);
+
+        } else if (mach == MACRO_GRAINS) {
+            /* 7. GRAINS: Micro-Granular Cloud Floating Over Live SampleBuffer! */
+            const int wx = 16, wy = 86, ww = 208, wh = 132, mid = wy + wh / 2;
+            const SampleBuffer& sb = app.sound.sample_buf();
+            g.hline(wx, mid, ww, col::GRID);
+            for (int b = 0; b < 104; b++) {
+                float pk = sb.peaks[(b * 120) / 104];
+                int bh = (int)(pk * 50.0f);
+                if (bh < 1) bh = 1;
+                g.vline(wx + b * 2, mid - bh, bh * 2, col::DIM);
+            }
+            /* Play position cursor (PINK = TIMB) */
+            int gx = wx + (int)(timb * (float)ww);
+            g.vline(gx, wy + 4, wh - 8, col::ENC_WHITE);
+            /* Floating Hann-window grain capsules spraying with MRPH (VIOLET) & sizing with HARM (ORANGE) */
+            int g_rad = 8 + (int)(harm * 18.0f);
+            for (int k = 0; k < 6; k++) {
+                float ph = fmodf(t_s * (0.9f + (float)k * 0.23f) + (float)k * 0.17f, 1.0f);
+                float sp = sinf((float)k * 2.7f + t_s * 1.4f) * (8.0f + mrph * 64.0f);
+                int px = dsp::clampi(gx + (int)sp, wx + 8, wx + ww - 8);
+                int py = mid + (int)((ph - 0.5f) * 86.0f);
+                int r  = (int)((float)g_rad * sinf(ph * dsp::PI));
+                if (r > 2) g.circle(px, py, r, (k & 1) ? col::ENC_CORAL : col::ENC_MINT);
+            }
+
+        } else {
+            /* 8. MNMD PERC: Machinedrum FM + Metallic Strike Shockwave Radar! */
+            const float pulse_r = 16.0f + live * 46.0f;
+            for (int ring = 0; ring < 3; ring++) {
+                int r = (int)(pulse_r * (0.45f + (float)ring * 0.35f) + timb * 14.0f);
+                if (r > 66) r = 66;
+                g.circle(cx, cy, r, (ring == 0) ? col::ENC_BLUE : ((ring == 1) ? col::ENC_WHITE : col::GRID));
+            }
+            /* Metallic FM overtone spikes scaling with MRPH (VIOLET) & HARM (ORANGE) */
+            int n_sp = 6 + (int)(harm * 10.0f);
+            for (int s = 0; s < n_sp; s++) {
+                float a = ((float)s / (float)n_sp) * dsp::TWO_PI + t_s * (0.4f + mrph * 1.5f);
+                float r0 = 14.0f;
+                float r1 = 22.0f + mrph * 42.0f + ((s & 1) ? timb * 14.0f : 0.0f);
+                int x0 = cx + (int)(cosf(a) * r0), y0 = cy + (int)(sinf(a) * r0);
+                int x1 = cx + (int)(cosf(a) * r1), y1 = cy + (int)(sinf(a) * r1);
+                g.line(x0, y0, x1, y1, (s & 1) ? col::ENC_CORAL : col::ENC_MINT);
+            }
+            g.fill_circle(cx, cy, 4 + (int)(live * 4.0f), col::TEXT);
+        }
+
+        b0[0] = '0'; b0[1] = (char)('0' + m1); b0[2] = '\0';
+        if (mach == MACRO_CHORD) {
+            const char* cn = MacroEngine::chord_name(harm);
+            int ci = 0; while (cn[ci] && ci < 7) { b1[ci] = cn[ci]; ci++; } b1[ci] = '\0';
+        } else {
+            Canvas::fmt_pct(harm, b1, sizeof(b1));
+        }
+        Canvas::fmt_pct(timb, b2, sizeof(b2));
+        Canvas::fmt_pct(mrph, b3, sizeof(b3));
+        g.draw_knob_min(0, "MCHN", b0, col::ENC_BLUE);
+        g.draw_knob_min(1, (mach == MACRO_CHORD) ? "CHRD" : "HARM", b1, col::ENC_MINT);
+        g.draw_knob_min(2, "TIMB", b2, col::ENC_WHITE);
+        g.draw_knob_min(3, "MRPH", b3, col::ENC_CORAL);
 
     } else {
         /* Melodic Sampler or Drum Slicer — strict color map:
@@ -473,10 +1077,10 @@ static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         bool tape_src = (app.sample_src == 1);
         bool usb_in   = (!tape_src && app.usb_audio_rx_active);
         bool mic_mode = (app.settings.aux_in_gain > 0.45f);
-        const char* src_lbl = tape_src ? "TAPE" : (usb_in ? "USB" : (mic_mode ? "MIC" : "AUX"));
-        uint16_t src_col = sb.is_recording ? col::REC_RED : (tape_src ? col::AMBER : (usb_in ? col::ENC_BLUE : col::DIM));
+        const char* src_lbl = tape_src ? "X:TAPE" : (usb_in ? "X:USB" : (mic_mode ? "X:MIC" : "X:AUX"));
+        uint16_t src_col = sb.is_recording ? col::REC_RED : (tape_src ? col::AMBER : col::ENC_BLUE);
         g.text(12, 54, src_lbl, src_col, 1);
-        const int mx = 48, mw = 96, my = 57;
+        const int mx = 64, mw = 84, my = 57;
         g.hline(mx, my, mw, col::GRID);
         int mf = (int)(in_lvl * (float)mw);
         if (mf > 0) {
@@ -490,7 +1094,7 @@ static void draw_view_engine(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
             Canvas::fmt_int(app.patch.sampler_p.selected_slice + 1, kb + 4, 6);
             g.text_right(228, 54, kb, col::TEXT, 1);
         } else {
-            g.text_right(228, 54, "X:SRC", col::DIM, 1);
+            g.text_right(228, 54, "OK:REC", col::DIM, 1);
         }
 
         float st01 = is_drum ? app.patch.sampler_p.slice_start[app.patch.sampler_p.selected_slice] : app.patch.sampler_p.start01;
@@ -718,8 +1322,10 @@ static void draw_view_layers(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         draw_minimal_header(g, app, "WT MORPH", now_ms);
         const bool retro = (app.settings.ui_style == STYLE_RETRO);
         const int wt_n   = WavetableBank::num_tables();
-        const int tbl_a  = ((int)app.patch.wt_p.table_a < wt_n) ? (int)app.patch.wt_p.table_a : 0;
-        const int tbl_b  = ((int)app.patch.wt_p.table_b < wt_n) ? (int)app.patch.wt_p.table_b : 0;
+        const int ta_raw = app.patch.wt_p.get_table_a();
+        const int tb_raw = app.patch.wt_p.get_table_b();
+        const int tbl_a  = (ta_raw >= 0 && ta_raw < wt_n) ? ta_raw : 0;
+        const int tbl_b  = (tb_raw >= 0 && tb_raw < wt_n) ? tb_raw : 0;
         const float pos_a = dsp::clampf(app.patch.wt_p.pos_a, 0.0f, 1.0f);
         const float pos_b = dsp::clampf(app.patch.wt_p.pos_b, 0.0f, 1.0f);
         const float mix   = dsp::clampf(app.patch.wt_p.blend, 0.0f, 1.0f);
@@ -799,7 +1405,14 @@ static void draw_view_layers(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
 
         char b0[10], b1[10], b2[10], b3[10];
         int nb = tbl_b + 1;
-        b0[0] = (char)('0' + (nb / 10)); b0[1] = (char)('0' + (nb % 10)); b0[2] = '\0';
+        if (nb >= 100) {
+            b0[0] = (char)('0' + ((nb / 100) % 10));
+            b0[1] = (char)('0' + ((nb / 10) % 10));
+            b0[2] = (char)('0' + (nb % 10));
+            b0[3] = '\0';
+        } else {
+            b0[0] = (char)('0' + (nb / 10)); b0[1] = (char)('0' + (nb % 10)); b0[2] = '\0';
+        }
         Canvas::fmt_pct(pos_b, b1, sizeof(b1));
         Canvas::fmt_pct(mix,   b2, sizeof(b2));
         if (app.fn_held) Canvas::fmt_signed(app.patch.wt_p.octave, b3, sizeof(b3));
@@ -808,6 +1421,170 @@ static void draw_view_layers(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         g.draw_knob_min(1, "POS B", b1, col::ENC_MINT);
         g.draw_knob_min(2, "MIX",   b2, col::ENC_WHITE);
         g.draw_knob_min(3, app.fn_held ? "OCT" : "WARP", b3, col::ENC_CORAL);
+        return;
+    }
+    if (app.patch.engine == ENGINE_MULTISAMPLE) {
+        /* Dedicated Zoomed Active-Zone Waveform & Velocity Crossfade View for Multisampler!
+         * Strict Color Map: CYAN(A)=VEL (XFADE/SWCH), ORANGE(B)=STRT, PINK(C)=TUNE (FN:OCT), VIOLET(D)=LOOP */
+        draw_minimal_header(g, app, "MLT SHAPE", now_ms);
+        const int n_inst = MultisampleBank::num_instruments();
+        const int inst   = ((int)app.patch.multi_p.inst_idx < n_inst) ? (int)app.patch.multi_p.inst_idx : 0;
+        g.text_center(120, 26,
+                      MultisampleBank::is_empty_instrument(inst) ? "EMPTY"
+                      : (MultisampleBank::is_draft_instrument(inst) || MultisampleBank::is_live_workspace() ? "LIVE DRAFT"
+                      : MultisampleBank::instrument_name(inst)), col::ENC_BLUE, 1);
+
+        const int wx = 14, wy = 64, ww = 212, wh = 166, mid = wy + wh / 2;
+        g.hline(wx, mid, ww, col::GRID);
+
+        const int nz = MultisampleBank::active_zone_count();
+        const MultiZone* zs = MultisampleBank::active_zones();
+        const int16_t* pool = MultisampleBank::pool_data();
+        int zi = MultisampleBank::last_zone_idx();
+        if (zi < 0 || zi >= nz) zi = 0;
+
+        if (nz > 0 && pool && zs[zi].length > 8u) {
+            const MultiZone& z = zs[zi];
+            const int16_t* base = pool + z.pool_offset;
+            const uint32_t step_s = (z.length > 106u) ? (z.length / 106u) : 1u;
+            const int st_x = wx + (int)(app.patch.multi_p.start_offset * (float)ww);
+
+            for (int b = 0; b < 106; b++) {
+                uint32_t s0 = (uint32_t)b * step_s;
+                uint32_t s1 = s0 + step_s;
+                if (s1 > z.length) s1 = z.length;
+                int32_t pk = 0;
+                uint32_t stride = (step_s > 24u) ? (step_s / 24u) : 1u;
+                for (uint32_t k = s0; k < s1; k += stride) {
+                    int32_t v = base[k]; if (v < 0) v = -v;
+                    if (v > pk) pk = v;
+                }
+                int bh = (int)(((float)pk / 32768.0f) * 68.0f);
+                if (bh < 1) bh = 1;
+                int bx = wx + b * 2;
+                g.vline(bx, mid - bh, bh * 2, (bx >= st_x) ? col::ENC_WHITE : col::DIM);
+            }
+
+            /* ORANGE (B = STRT): Start offset marker */
+            g.vline(st_x, wy + 8, wh - 16, col::ENC_MINT);
+            g.fill_circle(st_x, wy + 8, 3, col::ENC_MINT);
+
+            /* VIOLET (D = LOOP): Loop bracket & return arrow */
+            const uint8_t lm = app.patch.multi_p.loop_mode;
+            const bool do_loop = (lm == 1u) || (lm == 0u && z.loop_enabled != 0u && z.loop_end > z.loop_start + 32u);
+            if (do_loop && z.length > 0u) {
+                uint32_t ls = (z.loop_end > z.loop_start + 32u) ? z.loop_start : (z.length >> 1);
+                uint32_t le = (z.loop_end > z.loop_start + 32u) ? z.loop_end   : (z.length - 2u);
+                int lx0 = wx + (int)(((float)ls / (float)z.length) * (float)ww);
+                int lx1 = wx + (int)(((float)le / (float)z.length) * (float)ww);
+                if (lx1 > lx0 + 6) {
+                    g.hline(lx0, wy + 4, lx1 - lx0, col::ENC_CORAL);
+                    g.vline(lx0, wy + 4, wh - 12, col::ENC_CORAL);
+                    g.vline(lx1, wy + 4, wh - 12, col::ENC_CORAL);
+                    g.line(lx0, wy + 4, lx0 + 5, wy + 1, col::ENC_CORAL);
+                    g.line(lx0, wy + 4, lx0 + 5, wy + 7, col::ENC_CORAL);
+                }
+            }
+        }
+
+        /* CYAN (A = VEL): Velocity Crossfade vs Hard Switch emblem cleanly above waveform (y=46..58) */
+        if (app.patch.multi_p.vel_xfade) {
+            g.line(wx + 4, 58, wx + 28, 46, col::ENC_BLUE);
+            g.line(wx + 4, 46, wx + 28, 58, col::ENC_BLUE);
+            g.text(wx + 36, 48, "VEL XFADE", col::ENC_BLUE, 1);
+        } else {
+            g.hline(wx + 4,  58, 12, col::ENC_BLUE);
+            g.vline(wx + 16, 46, 13, col::ENC_BLUE);
+            g.hline(wx + 16, 46, 12, col::ENC_BLUE);
+            g.text(wx + 36, 48, "VEL SWITCH", col::ENC_BLUE, 1);
+        }
+
+        /* PINK (C = TUNE): Pitch centerline dot */
+        int ty = dsp::clampi(mid - (int)(app.patch.multi_p.tune_semi * 4.0f), wy + 14, wy + wh - 14);
+        g.fill_circle(wx + ww - 8, ty, 3, col::ENC_WHITE);
+
+        static const char* LP_MODES[3] = {"AUTO", "ON", "OFF"};
+        char b1[10], b2[10];
+        Canvas::fmt_pct(app.patch.multi_p.start_offset, b1, sizeof(b1));
+        if (app.fn_held) Canvas::fmt_signed(app.patch.multi_p.octave, b2, sizeof(b2));
+        else             Canvas::fmt_signed((int32_t)app.patch.multi_p.tune_semi, b2, sizeof(b2));
+        g.draw_knob_min(0, "VEL",  app.patch.multi_p.vel_xfade ? "XFADE" : "SWCH", col::ENC_BLUE);
+        g.draw_knob_min(1, "STRT", b1, col::ENC_MINT);
+        g.draw_knob_min(2, app.fn_held ? "OCT" : "TUNE", b2, col::ENC_WHITE);
+        g.draw_knob_min(3, "LOOP", LP_MODES[app.patch.multi_p.loop_mode % 3u], col::ENC_CORAL);
+        return;
+    }
+    if (app.patch.engine == ENGINE_MACRO) {
+        /* Dedicated Stereo Oscilloscope & Sub/Spread/Color Shaping View for Macro Synth!
+         * Strict Color Map: CYAN(A)=SUB, ORANGE(B)=OCT (FN:SEMI), PINK(C)=SPRD, VIOLET(D)=COLR */
+        draw_minimal_header(g, app, "LAB SHAPE", now_ms);
+        const int mach = ((int)app.patch.macro_p.machine < (int)MACRO_MACHINE_COUNT)
+                       ? (int)app.patch.macro_p.machine : 0;
+        g.text_center(120, 26, MacroEngine::machine_name(mach), col::ENC_BLUE, 1);
+
+        const float sub  = dsp::clampf(app.patch.macro_p.aux_sub, 0.0f, 1.0f);
+        const float sprd = dsp::clampf(app.patch.macro_p.spread,  0.0f, 1.0f);
+        const float colr = dsp::clampf(app.patch.macro_p.color,   0.0f, 1.0f);
+        const int ox = 16, ow = 208, mid = 140;
+
+        /* VIOLET (D = COLR): Harmonic clip / saturation rails tightening with COLOR */
+        int rail = 62 - (int)(colr * 24.0f);
+        g.hline(ox, mid - rail, ow, (colr > 0.05f) ? col::ENC_CORAL : col::GRID);
+        g.hline(ox, mid + rail, ow, (colr > 0.05f) ? col::ENC_CORAL : col::GRID);
+        g.hline(ox, mid, ow, col::GRID);
+
+        /* ORANGE (B = OCT/SEMI): Octave density ticks along center */
+        float cyc = 2.0f * powf(2.0f, (float)app.patch.macro_p.octave * 0.5f + (float)app.patch.macro_p.semi / 24.0f);
+        cyc = dsp::clampf(cyc, 0.75f, 5.0f);
+        int nt = (int)(cyc + 0.5f); if (nt < 1) nt = 1;
+        for (int t = 0; t <= nt; t++) {
+            g.vline(ox + (t * ow) / nt, mid - 5, 11, col::ENC_MINT);
+        }
+
+        /* PINK (C = SPRD): Twin stereo spread waves (live oscilloscope if playing!) */
+        float scope[96];
+        app.sound.copy_scope(scope);
+        bool live = false;
+        for (int i = 0; i < 96; i++) if (scope[i] > 0.015f || scope[i] < -0.015f) { live = true; break; }
+
+        int dy_sp = 2 + (int)(sprd * 18.0f);
+        for (int side = -1; side <= 1; side += 2) {
+            int px = ox, py = mid + side * dy_sp;
+            for (int i = 0; i <= 64; i++) {
+                float u = (float)i / 64.0f;
+                float w = live ? dsp::clampf(scope[(i * 95) / 64], -1.0f, 1.0f)
+                               : sinf(u * dsp::TWO_PI * cyc + (float)side * sprd * 0.8f);
+                int sx = ox + (i * ow) / 64;
+                int sy = mid + side * dy_sp - (int)(w * 36.0f);
+                if (i > 0) g.line(px, py, sx, sy, (side < 0) ? col::ENC_WHITE : col::TEXT);
+                px = sx; py = sy;
+            }
+        }
+
+        /* CYAN (A = SUB): Sub-oscillator sine ribbon anchored below */
+        {
+            const int sy0 = 224;
+            const float sh = 2.0f + sub * 14.0f;
+            int px = ox, py = sy0;
+            for (int i = 0; i <= 48; i++) {
+                float u = (float)i / 48.0f;
+                int sx = ox + (i * ow) / 48;
+                int sy = sy0 - (int)(sinf(u * dsp::TWO_PI * 2.0f + (float)now_ms * 0.002f) * sh);
+                if (i > 0) g.line_thick(px, py, sx, sy, (sub > 0.02f) ? col::ENC_BLUE : col::GRID);
+                px = sx; py = sy;
+            }
+        }
+
+        char b0[10], b1[10], b2[10], b3[10];
+        Canvas::fmt_pct(sub,  b0, sizeof(b0));
+        if (app.fn_held) Canvas::fmt_signed(app.patch.macro_p.semi,   b1, sizeof(b1));
+        else             Canvas::fmt_signed(app.patch.macro_p.octave, b1, sizeof(b1));
+        Canvas::fmt_pct(sprd, b2, sizeof(b2));
+        Canvas::fmt_pct(colr, b3, sizeof(b3));
+        g.draw_knob_min(0, "SUB",  b0, col::ENC_BLUE);
+        g.draw_knob_min(1, app.fn_held ? "SEMI" : "OCT", b1, col::ENC_MINT);
+        g.draw_knob_min(2, "SPRD", b2, col::ENC_WHITE);
+        g.draw_knob_min(3, "COLR", b3, col::ENC_CORAL);
         return;
     }
 
@@ -1554,11 +2331,11 @@ static void draw_view_filter(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
     g.draw_knob_min(3, "KEY", b3,  col::ENC_CORAL);
 }
 
-/* ==================== VIEW 7: EQ & FX (CHOIR SILHOUETTES, SOLID BIRD DELAY, 3D REVERB ROOM) ==================== */
+/* ==================== VIEW 7: EQ & FX (CHOIR SILHOUETTES, SOLID BIRD DELAY, 3D REVERB ROOM, MOD BUS) ==================== */
 static void draw_view_eq_fx(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) {
     draw_minimal_header(g, app, "TONE", now_ms);
-    static const char* ET[3] = {"EQ", "DLY", "RVB"};
-    draw_min_tabs(g, ET, 3, app.eq_tab, col::ENC_MINT);
+    static const char* ET[4] = {"EQ", "DLY", "RVB", "MOD"};
+    draw_min_tabs(g, ET, 4, app.eq_tab, col::ENC_MINT);
 
     char b0[10], b1[10], b2[10], b3[10];
     if (app.eq_tab == 0) {
@@ -1848,7 +2625,7 @@ static void draw_view_eq_fx(Canvas& g, const GrooveboxApp& app, uint32_t now_ms)
         g.draw_knob_min(1, "MS",   b1, col::ENC_MINT);
         g.draw_knob_min(2, "FDBK", b2, col::ENC_WHITE);
         g.draw_knob_min(3, "SAT",  b3, col::ENC_CORAL);
-    } else {
+    } else if (app.eq_tab == 2) {
         /* Cleaned-Up Iconic 3D Perspective Reverb Room with Furniture!
          * Strict Color Map: BLUE=RVB (clean acoustic arcs), MINT=SIZE (3D room depth),
          *                   WHITE=SAT (vintage speaker + sofa + warmth), CORAL=OUT (glowing ceiling bulb) */
@@ -1962,6 +2739,1024 @@ static void draw_view_eq_fx(Canvas& g, const GrooveboxApp& app, uint32_t now_ms)
         g.draw_knob_min(1, "SIZE", b1, col::ENC_MINT);
         g.draw_knob_min(2, "SAT",  b2, col::ENC_WHITE);
         g.draw_knob_min(3, "OUT",  b3, col::ENC_CORAL);
+    } else {
+        /* TONE > MOD: Playful, Note-Reactive Surreal Visuals for all 6 Stereo FX!
+         *   CHOR = Infinity-Mirror Side-Profile Heads   PHAS = UFO Abducting a Cow
+         *   FLNG = Salon Hairdryer vs Sitting Dog       TREM = Spin-Cycle Washing Machine
+         *   CRSH = Pixelating 16-Bit Princess Zelda     DRIV = Angled Toaster in a Bathtub
+         * Strict Color Map: CYAN(A)=FX, ORANGE(B)=RATE/SR/TONE, PINK(C)=DPTH/BITS/GAIN, VIOLET(D)=MIX
+         * All 6 scenes use calm dt-integrated visual phase accumulators (~0.15-0.80 Hz) so high
+         * knob settings NEVER outrun the ~25-30 Hz TFT refresh! */
+        const bool retro = (app.settings.ui_style == STYLE_RETRO);
+        const ModFxParams& mp = app.mod_fx;
+        const int ft = ((int)mp.type < (int)MODFX_COUNT) ? (int)mp.type : 0;
+        const float rate  = dsp::clampf(mp.rate,  0.0f, 1.0f);
+        const float depth = dsp::clampf(mp.depth, 0.0f, 1.0f);
+        const float mix   = dsp::clampf(mp.mix,   0.0f, 1.0f);
+
+        /* Smooth clamped delta-time & dedicated calm visual phases (immune to fast audio LFO aliasing!) */
+        static uint32_t s_mod_last_ms   = 0u;
+        static float    s_chorus_ph     = 0.0f;
+        static float    s_ufo_ph        = 0.0f;
+        static float    s_beam_ph       = 0.0f;
+        static float    s_cow_kick_ph   = 0.0f;
+        static float    s_wind_ph       = 0.0f;
+        static float    s_wash_water_ph = 0.0f;
+        static float    s_wash_drum_ph  = 0.0f;
+        static float    s_wash_spin_bl  = 0.0f;
+        static float    s_tub_ph        = 0.0f;
+        static float    s_zap_ph        = 0.0f;
+        static bool     s_zelda_inited  = false;
+        static uint32_t s_zelda_seq     = 0u;
+        static int      s_zelda_hearts  = 3;
+        static uint32_t s_zelda_hit_ms  = 0u;
+
+        float dt = 0.033f;
+        if (s_mod_last_ms != 0u && now_ms >= s_mod_last_ms) {
+            uint32_t dms = now_ms - s_mod_last_ms;
+            if (dms > 100u) dms = 100u;
+            dt = (float)dms * 0.001f;
+        }
+        s_mod_last_ms = now_ms;
+
+        /* Live Note & Audio Reactivity: responds directly to played keys, MIDI, sequencer & audio peak! */
+        uint8_t hit_note = 60u;
+        float   hit_env  = 0.0f;
+        app.sound.get_latest_note_info(hit_note, hit_env);
+        const float audio_lvl = dsp::clampf((app.peak_out_l > app.peak_out_r ? app.peak_out_l : app.peak_out_r) * 1.55f, 0.0f, 1.0f);
+        const float react     = (hit_env > audio_lvl) ? hit_env : audio_lvl;
+        const float pitch01   = dsp::clampf(((float)hit_note - 48.0f) / 36.0f, 0.0f, 1.0f);
+
+        auto wrap01 = [](float v) -> float {
+            v = fmodf(v, 1.0f);
+            return (v < 0.0f) ? (v + 1.0f) : v;
+        };
+        if (ft != MODFX_CRUSH) s_zelda_inited = false;
+
+        static const char* FX_FULL[MODFX_COUNT]  = {"JUNO CHORUS", "OPTICAL PHASER", "TAPE FLANGER", "STEREO TREMOLO", "LO-FI CRUSH", "PEDAL DRIVE"};
+        static const char* FX_SHORT[MODFX_COUNT] = {"CHOR", "PHAS", "FLNG", "TREM", "CRSH", "DRIV"};
+        g.text_center(120, 44, FX_FULL[ft], (mix > 0.01f) ? col::ENC_BLUE : col::DIM, 1);
+
+        const int cx = 120;
+
+        if (ft == MODFX_CHORUS) {
+            /* 1. JUNO CHORUS: Infinity-Mirror Side-Profile Heads!
+             *    VIOLET(D)=MIX number of receding smaller heads behind & to the right,
+             *    PINK(C)=DPTH how far back each receding head sits (infinity depth!),
+             *    ORANGE(B)=RATE how wide open each head's hinged mouth is,
+             *    NOTES=smoothly opens mouths wider & ripples down the infinity mirror! */
+            s_chorus_ph = wrap01(s_chorus_ph + dt * (0.14f + rate * 0.22f));
+
+            static const int8_t HEAD_UP_X[22] = {
+                 10,  18,  22,  20,  20,  27,  28,  22,  20,  22,  19,
+                 11,   0, -13, -24, -30, -30, -25, -18, -19,   4,   4
+            };
+            static const int8_t HEAD_UP_Y[22] = {
+                 11,  11,   9,   6,   3,   2,  -1, -10, -15, -22, -30,
+                -37, -40, -39, -32, -20,  -5,   9,  21,  36,  36,  26
+            };
+            static const int8_t HEAD_JAW_X[7] = { 10, 17, 22, 20, 22, 18, 10 };
+            static const int8_t HEAD_JAW_Y[7] = { 23, 24, 21, 17, 14, 12, 11 };
+
+            auto draw_profile_head = [&](float hx, float hy, float sc, float mouth01,
+                                         uint16_t fill_c, uint16_t out_c, bool draw_eye) {
+                int16_t px[29], py[29];
+                for (int i = 0; i < 22; i++) {
+                    px[i] = (int16_t)(hx + (float)HEAD_UP_X[i] * sc + 0.5f);
+                    py[i] = (int16_t)(hy + (float)HEAD_UP_Y[i] * sc + 0.5f);
+                }
+                /* Rotate hinged lower jaw smoothly downward around TMJ pivot (2, 8) */
+                const float piv_x = 2.0f, piv_y = 8.0f;
+                const float ang = dsp::clampf(mouth01, 0.0f, 1.0f) * 0.44f;
+                const float ca = cosf(ang), sa = sinf(ang);
+                for (int i = 0; i < 7; i++) {
+                    float rx = (float)HEAD_JAW_X[i] - piv_x;
+                    float ry = (float)HEAD_JAW_Y[i] - piv_y;
+                    float nx = piv_x + rx * ca - ry * sa;
+                    float ny = piv_y + rx * sa + ry * ca;
+                    px[22 + i] = (int16_t)(hx + nx * sc + 0.5f);
+                    py[22 + i] = (int16_t)(hy + ny * sc + 0.5f);
+                }
+                g.fill_poly(px, py, 29, fill_c);
+                g.stroke_poly(px, py, 29, out_c, (sc > 0.90f));
+
+                if (draw_eye) {
+                    int bx0 = (int)(hx + 10.0f * sc);
+                    int by0 = (int)(hy - 13.0f * sc);
+                    int bx1 = (int)(hx + 17.0f * sc);
+                    int by1 = (int)(hy - 14.0f * sc);
+                    g.line(bx0, by0, bx1, by1, out_c);
+                    g.fill_circle((int)(hx + 14.0f * sc), (int)(hy - 9.0f * sc), (sc > 0.92f) ? 2 : 1, out_c);
+                    /* Subtle ear contour */
+                    int ex = (int)(hx - 7.0f * sc);
+                    int ey = (int)(hy - 2.0f * sc);
+                    int eh = (int)(7.0f * sc);
+                    if (eh >= 3) {
+                        g.line(ex, ey - eh, ex - 3, ey - eh / 2, out_c);
+                        g.line(ex - 3, ey - eh / 2, ex - 3, ey + eh / 2, out_c);
+                        g.line(ex - 3, ey + eh / 2, ex + 1, ey + eh, out_c);
+                    }
+                }
+            };
+
+            /* Number of receding heads controlled by VIOLET (MIX): 1 at 0% -> 6 at 100% */
+            const int n_heads = (mix > 0.02f) ? (1 + (int)(mix * 5.0f + 0.5f)) : 1;
+            /* Depth spacing & perspective shrink controlled by PINK (DPTH) */
+            const float step_x = 9.0f + depth * 17.0f;          /* 9..26 px back & right */
+            const float step_y = -(1.5f + depth * 4.5f);        /* subtle upward vanishing line */
+            const float sc_mul = 0.92f - depth * 0.06f;         /* each head behind is smaller */
+            const float base_sc = 1.18f;
+
+            /* Auto-center the infinity chain horizontally inside 240 px canvas */
+            const float span_x = (float)(n_heads - 1) * step_x;
+            float x0 = 114.0f - span_x * 0.48f;
+            if (x0 < 52.0f) x0 = 52.0f;
+            const float y0 = 166.0f + (float)(n_heads - 1) * (1.0f + depth * 1.8f);
+
+            static const uint16_t HEAD_FILL[6] = {
+                rgb565(8, 24, 34), rgb565(30, 8, 22), rgb565(26, 8, 30),
+                rgb565(20, 8, 34), rgb565(14, 8, 28), rgb565(10, 6, 20)
+            };
+            static const uint16_t HEAD_OUT[6] = {
+                col::ENC_BLUE, col::ENC_WHITE, rgb565(228, 86, 212),
+                col::ENC_CORAL, rgb565(138, 76, 214), rgb565(96, 52, 162)
+            };
+
+            /* Draw back-to-front so each front head cleanly overlaps the smaller ones behind & right */
+            for (int i = n_heads - 1; i >= 0; i--) {
+                float sc = base_sc;
+                for (int k = 0; k < i; k++) sc *= sc_mul;
+                float hx = x0 + (float)i * step_x;
+                float hy = y0 + (float)i * step_y;
+                /* ORANGE (RATE) controls mouth opening + calm breathing + note-reactive wide open ripple! */
+                float breath = sinf(s_chorus_ph * dsp::TWO_PI - (float)i * 0.55f) * 0.05f * (0.25f + rate);
+                float note_open = react * (0.36f * (1.0f - (float)i * 0.09f));
+                float mouth = dsp::clampf(rate * 0.80f + note_open + breath, 0.0f, 1.0f);
+                draw_profile_head(hx, hy, sc, mouth, HEAD_FILL[i], HEAD_OUT[i], (i <= 2));
+            }
+
+        } else if (ft == MODFX_PHASER) {
+            /* 2. OPTICAL PHASER: UFO Abducting a Cow (Calm Screen-Friendly Timing)!
+             *    ORANGE(B)=RATE gentle saucer sway & rim light chase,
+             *    PINK(C)=DPTH speed/rate of the moving horizontal tractor-beam lines,
+             *    VIOLET(D)=MIX beam cone width & abduction altitude,
+             *    NOTES=tractor beam brightens & cow bounces/kicks legs cleanly (NO tail sparkle)! */
+            s_ufo_ph  = wrap01(s_ufo_ph  + dt * (0.12f + rate  * 0.30f));  /* 0.12..0.42 Hz calm wobble */
+            s_beam_ph = wrap01(s_beam_ph + dt * (0.16f + depth * 0.58f));  /* 0.16..0.74 Hz DPTH beam lines! */
+            if (react > 0.06f) {
+                s_cow_kick_ph = wrap01(s_cow_kick_ph + dt * 1.45f);        /* calm readable leg kick */
+            }
+
+            const float sway = sinf(s_ufo_ph * dsp::TWO_PI) * (7.0f + rate * 9.0f);
+            const int   ux   = cx + (int)sway;
+            const int   uy   = 84;
+
+            /* Rolling pasture horizon + grass tufts */
+            for (int x = 16; x <= 224; x += 2) {
+                int hy = 224 + (int)(sinf((float)x * 0.032f) * 5.0f);
+                g.pixel(x, hy, col::DIM);
+                g.pixel(x + 1, hy, col::DIM);
+            }
+            for (int t = 0; t < 5; t++) {
+                int gx = 32 + t * 44;
+                g.line(gx, 224, gx - 3, 218, col::GRID);
+                g.line(gx, 224, gx + 3, 219, col::GRID);
+            }
+
+            /* VIOLET (MIX) Tractor Beam Cone + 4 Horizontal Moving Beam Lines (speed = PINK DPTH!) */
+            if (mix > 0.03f) {
+                int bot_w = 24 + (int)(mix * 58.0f);
+                uint16_t bc = (react > 0.12f) ? col::ENC_BLUE : col::ENC_CORAL;
+                g.line(ux - 16, uy + 10, ux - bot_w, 224, bc);
+                g.line(ux + 16, uy + 10, ux + bot_w, 224, bc);
+                if (react > 0.12f) {
+                    g.line(ux - 12, uy + 10, ux - bot_w + 8, 224, col::ENC_CORAL);
+                    g.line(ux + 12, uy + 10, ux + bot_w - 8, 224, col::ENC_CORAL);
+                }
+                for (int r = 0; r < 4; r++) {
+                    float u = wrap01(1.0f - s_beam_ph + (float)r * 0.25f);
+                    int ry = (uy + 16) + (int)(u * 124.0f);
+                    int rw = 16 + (int)(u * (float)(bot_w - 14));
+                    uint16_t rc = (r & 1) ? col::ENC_WHITE : col::ENC_CORAL;
+                    g.hline(ux - rw + 4, ry, (rw - 4) * 2, rc);
+                    g.fill_circle(ux - rw + 3, ry, 1, col::ENC_MINT);
+                    g.fill_circle(ux + rw - 3, ry, 1, col::ENC_MINT);
+                }
+            }
+
+            /* Bewildered Little Cow floating upward with MIX + clean leg kick on notes (NO sparkle!) */
+            {
+                float lift = mix * (0.45f + 0.55f * depth) * 76.0f + react * (14.0f + pitch01 * 12.0f);
+                int cow_x  = ux + (int)(sinf(s_ufo_ph * dsp::TWO_PI) * (mix * 6.0f));
+                int cow_y  = 208 - (int)lift;
+                if (cow_y < 122) cow_y = 122;
+                bool flip  = (mix > 0.74f && depth > 0.55f);
+                int  kick  = (react > 0.08f) ? (int)(sinf(s_cow_kick_ph * dsp::TWO_PI) * 5.0f) : 0;
+                int  dir   = flip ? -1 : 1;
+
+                /* Plump white cow body + iconic dark spots */
+                g.fill_rrect(cow_x - 16, cow_y - 9, 32, 18, 5, col::TEXT);
+                g.fill_rect(cow_x - 8, cow_y - 5, 7, 6, col::BG);
+                g.fill_rect(cow_x + 4, cow_y - 1, 6, 6, col::BG);
+                /* Cow head & pink snout */
+                int hx = cow_x - 20;
+                int hy = cow_y - 4 * dir;
+                g.fill_rrect(hx - 6, hy - 6, 13, 12, 3, col::TEXT);
+                g.fill_rrect(hx - 9, hy - 1, 7, 6, 2, col::ENC_WHITE);
+                g.pixel(hx - 3, hy - 3 * dir, col::BG);
+                /* Tiny horns */
+                g.line(hx - 2, hy - 6 * dir, hx - 5, hy - 11 * dir, col::ENC_MINT);
+                g.line(hx + 3, hy - 6 * dir, hx + 5, hy - 11 * dir, col::ENC_MINT);
+                /* 4 dangling kicking legs */
+                g.line_thick(cow_x - 11, cow_y + 8 * dir, cow_x - 13 + kick, cow_y + 18 * dir, col::TEXT);
+                g.line_thick(cow_x - 5,  cow_y + 8 * dir, cow_x - 4  - kick, cow_y + 18 * dir, col::TEXT);
+                g.line_thick(cow_x + 6,  cow_y + 8 * dir, cow_x + 7  + kick, cow_y + 18 * dir, col::TEXT);
+                g.line_thick(cow_x + 12, cow_y + 8 * dir, cow_x + 14 - kick, cow_y + 18 * dir, col::TEXT);
+                /* Swishing tail */
+                g.line(cow_x + 16, cow_y - 2 * dir, cow_x + 23, cow_y + (4 + kick) * dir, col::TEXT);
+            }
+
+            /* Retro Flying Saucer (UFO) at top */
+            {
+                g.circle(ux, uy - 5, 16, col::ENC_BLUE);
+                g.fill_rect(ux - 18, uy - 4, 37, 16, col::BG);
+                g.fill_rrect(ux - 34, uy - 4, 68, 13, 6, rgb565(24, 36, 48));
+                g.stroke_rrect(ux - 34, uy - 4, 68, 13, 6, col::TEXT);
+                int chase = (int)(s_ufo_ph * 5.0f) % 5;
+                for (int l = 0; l < 5; l++) {
+                    int lx = ux - 24 + l * 12;
+                    bool lit = (l == chase) || (react > 0.25f && ((l + chase) & 1) == 0);
+                    g.fill_circle(lx, uy + 2, lit ? 3 : 2, lit ? col::ENC_MINT : col::DIM);
+                }
+            }
+
+        } else if (ft == MODFX_FLANGER) {
+            /* 3. TAPE FLANGER: Sleek Salon Hairdryer Blasting a Sitting Dog!
+             *    ORANGE(B)=RATE calm airflow ribbon speed & heater coil glow,
+             *    PINK(C)=DPTH dog's floppy ear & tail whipped back into the wind,
+             *    VIOLET(D)=MIX air-blast output cone spread radius (NO floating circles!),
+             *    NOTES=boosts airflow ribbons & whips ear/tail back cleanly! */
+            s_wind_ph = wrap01(s_wind_ph + dt * (0.20f + rate * 0.45f)); /* 0.20..0.65 Hz calm flow! */
+            const float blow = (0.15f + 0.85f * mix) * (0.25f + 0.75f * depth) + react * 0.40f;
+
+            /* Floor rail */
+            g.hline(14, 218, 212, col::GRID);
+
+            /* Helper to draw scaled vector polygons cleanly */
+            auto draw_vec_poly = [&](const int8_t* vx, const int8_t* vy, int n,
+                                     float ox, float oy, float sc, uint16_t fill_c, uint16_t out_c, bool thick) {
+                int16_t px[32], py[32];
+                for (int i = 0; i < n; i++) {
+                    px[i] = (int16_t)(ox + (float)vx[i] * sc + 0.5f);
+                    py[i] = (int16_t)(oy + (float)vy[i] * sc + 0.5f);
+                }
+                g.fill_poly(px, py, n, fill_c);
+                g.stroke_poly(px, py, n, out_c, thick);
+            };
+
+            /* 1) VIOLET (MIX) Output Air-Blast Cone fanning outward from Hairdryer Nozzle! */
+            const float hd_ox = 48.0f, hd_oy = 152.0f, hd_sc = 1.00f;
+            {
+                const int noz_x  = (int)(hd_ox + 35.0f * hd_sc); /* ~83 */
+                const int noz_y  = (int)hd_oy;
+                const int cone_l = 48 + (int)(mix * 88.0f + react * 14.0f); /* reaches up to x=220 */
+                int x1 = noz_x + cone_l;
+                if (x1 > 220) x1 = 220;
+                const float r_start = 10.0f;
+                const float r_end   = 11.0f + mix * 56.0f + react * 8.0f; /* MIX directly drives cone radius! */
+                int y_top1 = noz_y - (int)r_end;
+                int y_bot1 = noz_y + (int)r_end;
+                if (y_top1 < 64)  y_top1 = 64;
+                if (y_bot1 > 217) y_bot1 = 217;
+
+                /* Subtle translucent dark violet cone interior tint + crisp diverging cone rays */
+                if (mix > 0.02f || react > 0.06f) {
+                    int16_t cxp[4] = { (int16_t)noz_x, (int16_t)x1, (int16_t)x1, (int16_t)noz_x };
+                    int16_t cyp[4] = { (int16_t)(noz_y - (int)r_start), (int16_t)y_top1, (int16_t)y_bot1, (int16_t)(noz_y + (int)r_start) };
+                    g.fill_poly(cxp, cyp, 4, rgb565(18, 8, 30));
+                    uint16_t ray_c = (react > 0.14f) ? col::ENC_BLUE : col::ENC_CORAL;
+                    g.line(noz_x, noz_y - (int)r_start, x1, y_top1, ray_c);
+                    g.line(noz_x, noz_y + (int)r_start, x1, y_bot1, ray_c);
+                }
+
+                /* 4 Calm Wavy Airflow Ribbons streaming smoothly inside the cone */
+                for (int l = 0; l < 4; l++) {
+                    float frac = ((float)l - 1.5f) / 1.85f; /* -0.81 .. +0.81 inside cone */
+                    uint16_t wc = (mix <= 0.02f && react <= 0.05f) ? col::GRID
+                                : ((l == 1 || l == 2) ? col::ENC_WHITE : col::ENC_CORAL);
+                    int px = noz_x + 2;
+                    int py = noz_y + (int)(frac * r_start);
+                    for (int s = 1; s <= 14; s++) {
+                        float u = (float)s / 14.0f;
+                        int sx = noz_x + 2 + (int)(u * (float)(x1 - noz_x - 4));
+                        float half_h = r_start + (r_end - r_start) * u;
+                        float wave = sinf(u * 7.0f - s_wind_ph * dsp::TWO_PI * 2.0f + (float)l * 1.1f) * (2.0f + depth * 4.5f) * u;
+                        int sy = dsp::clampi(noz_y + (int)(frac * half_h + wave), 65, 216);
+                        g.line(px, py, sx, sy, wc);
+                        px = sx; py = sy;
+                    }
+                }
+            }
+
+            /* 2) Clean SVG-Style Salon Hairdryer Silhouette on Left (CYAN + ORANGE coils) */
+            {
+                static const int8_t HD_BX[15] = { -34,-31,-22, -6, 12, 24, 24, 12, -4, -6,-13,-24,-18,-28,-34 };
+                static const int8_t HD_BY[15] = {  -8,-15,-19,-19,-15,-12, 12, 15, 18, 18, 44, 44, 17, 14,  8 };
+                static const int8_t HD_NX[4]  = {  24, 34, 34, 24 };
+                static const int8_t HD_NY[4]  = { -13,-11, 11, 13 };
+                /* Power cord curving down from pistol handle */
+                g.quad_bezier((int)hd_ox - 19, (int)hd_oy + 44, (int)hd_ox - 26, (int)hd_oy + 60, (int)hd_ox - 40, 217, col::DIM, false);
+                draw_vec_poly(HD_BX, HD_BY, 15, hd_ox, hd_oy, hd_sc, rgb565(12, 28, 38), col::ENC_BLUE, true);
+                draw_vec_poly(HD_NX, HD_NY,  4, hd_ox, hd_oy, hd_sc, rgb565(20, 38, 50), col::TEXT,     false);
+                /* Glowing ORANGE (RATE) Heater Coils inside nozzle */
+                uint16_t coil_c = (mix > 0.04f || react > 0.08f)
+                                ? ((rate > 0.55f) ? col::ENC_MINT : col::AMBER) : col::DIM;
+                g.hline((int)hd_ox + 26, (int)hd_oy - 6, 6, coil_c);
+                g.hline((int)hd_ox + 26, (int)hd_oy,     6, coil_c);
+                g.hline((int)hd_ox + 26, (int)hd_oy + 6, 6, coil_c);
+                /* Rear intake vents + pink grip trigger */
+                for (int v = 0; v < 4; v++) g.hline((int)hd_ox - 30, (int)hd_oy - 7 + v * 5, 7, col::DIM);
+                g.fill_rect((int)hd_ox - 10, (int)hd_oy + 22, 5, 7, col::ENC_WHITE);
+            }
+
+            /* 3) Clean SVG-Style Sitting Dog Side Profile on Right! */
+            {
+                static const int8_t DOG_X[27] = {
+                    -28,-27,-17,-13, -6,  3,  8, 12, 22, 29, 30, 24, 14,  2,  2,  8,
+                     -1, -4,-16,-17,-11,-10,-14,-14,-16,-25,-28
+                };
+                static const int8_t DOG_Y[27] = {
+                    -21,-25,-27,-33,-37,-36,-29,-18, -2, 12, 22, 30, 33, 33, 29, 26,
+                     27, 33, 33, 29, 27,  9, -4,-14,-17,-18,-19
+                };
+                const float dog_sc = 1.16f;
+                const float dog_ox = 158.0f + blow * 3.0f;
+                const float dog_oy = 217.0f - 33.0f * dog_sc; /* paws flush on y=217 floor! */
+
+                draw_vec_poly(DOG_X, DOG_Y, 27, dog_ox, dog_oy, dog_sc, rgb565(28, 26, 36), col::TEXT, false);
+                /* Inner thigh curve + front leg seam so sitting anatomy reads unmistakably! */
+                g.quad_bezier((int)(dog_ox + 4.0f * dog_sc),  (int)(dog_oy + 22.0f * dog_sc),
+                              (int)(dog_ox + 15.0f * dog_sc), (int)(dog_oy + 6.0f * dog_sc),
+                              (int)(dog_ox + 26.0f * dog_sc), (int)(dog_oy + 20.0f * dog_sc), col::DIM, false);
+                g.vline((int)(dog_ox - 4.0f * dog_sc), (int)(dog_oy + 8.0f * dog_sc), (int)(19.0f * dog_sc), col::DIM);
+                /* Cyan wet nose, wind-squint eye, orange collar */
+                g.fill_circle((int)(dog_ox - 27.0f * dog_sc), (int)(dog_oy - 23.0f * dog_sc), 2, col::ENC_BLUE);
+                g.line((int)(dog_ox - 13.0f * dog_sc), (int)(dog_oy - 29.0f * dog_sc),
+                       (int)(dog_ox - 8.0f * dog_sc),  (int)(dog_oy - 27.0f * dog_sc), col::TEXT);
+                g.line_thick((int)(dog_ox - 13.0f * dog_sc), (int)(dog_oy - 15.0f * dog_sc),
+                             (int)(dog_ox + 9.0f * dog_sc),  (int)(dog_oy - 21.0f * dog_sc), col::ENC_MINT);
+
+                /* Long Floppy Hot-Pink Ear whipped back smoothly by PINK (DPTH) + NOTES! */
+                const float whip = depth * 0.85f + react * 0.35f;
+                const float flt  = sinf(s_wind_ph * dsp::TWO_PI * 2.0f) * (1.8f + depth * 3.0f);
+                const float ear_ext = 10.0f + whip * 28.0f;
+                const float ear_lift = -26.0f - whip * 10.0f + flt;
+                int16_t ex[7], ey[7];
+                const float eax[7] = { -4.0f,  2.0f,  2.0f + ear_ext * 0.55f,  2.0f + ear_ext,  ear_ext * 0.88f,  ear_ext * 0.40f, -2.0f };
+                const float eay[7] = { -31.0f,-35.0f, ear_lift - 4.0f,         ear_lift,        ear_lift + 7.0f, -23.0f + flt*0.3f, -24.0f };
+                for (int i = 0; i < 7; i++) {
+                    ex[i] = (int16_t)dsp::clampi((int)(dog_ox + eax[i] * dog_sc + 0.5f), 8, 224);
+                    ey[i] = (int16_t)dsp::clampi((int)(dog_oy + eay[i] * dog_sc + 0.5f), 60, 220);
+                }
+                g.fill_poly(ex, ey, 7, rgb565(64, 16, 48));
+                g.stroke_poly(ex, ey, 7, col::ENC_WHITE, false);
+
+                /* Curved Hot-Pink Tail streaming back from rump! */
+                const float t_ext = 10.0f + whip * 14.0f;
+                int16_t tx[6], ty[6];
+                const float tax[6] = { 26.0f, 26.0f + t_ext * 0.55f, 26.0f + t_ext, 26.0f + t_ext + 2.0f, 26.0f + t_ext * 0.65f, 27.0f };
+                const float tay[6] = { 13.0f,  8.0f - whip * 5.0f,    2.0f - whip * 9.0f + flt, 7.0f - whip * 7.0f + flt, 14.0f - whip * 3.0f, 20.0f };
+                for (int i = 0; i < 6; i++) {
+                    tx[i] = (int16_t)dsp::clampi((int)(dog_ox + tax[i] * dog_sc + 0.5f), 8, 224);
+                    ty[i] = (int16_t)dsp::clampi((int)(dog_oy + tay[i] * dog_sc + 0.5f), 60, 220);
+                }
+                g.fill_poly(tx, ty, 6, rgb565(64, 16, 48));
+                g.stroke_poly(tx, ty, 6, col::ENC_WHITE, false);
+            }
+
+        } else if (ft == MODFX_TREMOLO) {
+            /* 4. STEREO TREMOLO: Washing Machine (Note-Triggered Spin Cycle)!
+             *    ORANGE(B)=RATE directly mirrors the top-right dial angle (80% = 80% rotated!),
+             *    PINK(C)=DPTH soap bubbles strictly INSIDE the circular drum porthole,
+             *    VIOLET(D)=MIX water fill level inside drum,
+             *    NOTES=ONLY spins the drum when notes are played; otherwise white red-striped sock
+             *          & rubber duck gently bob on top of the calmly sloshing water! */
+            s_wash_water_ph = wrap01(s_wash_water_ph + dt * 0.34f); /* calm slow water wave */
+            const bool wash_note_active = (app.sound.active_voice_count() > 0 || hit_env > 0.08f || audio_lvl > 0.18f);
+            if (wash_note_active) {
+                s_wash_spin_bl += dt * 5.5f;
+                if (s_wash_spin_bl > 1.0f) s_wash_spin_bl = 1.0f;
+            } else {
+                s_wash_spin_bl -= dt * 2.6f;
+                if (s_wash_spin_bl < 0.0f) s_wash_spin_bl = 0.0f;
+            }
+            if (s_wash_spin_bl > 0.01f) {
+                s_wash_drum_ph = wrap01(s_wash_drum_ph + dt * (0.42f + rate * 0.68f) * s_wash_spin_bl);
+            }
+
+            const float slosh = sinf(s_wash_water_ph * dsp::TWO_PI);
+            const int hop_y   = (int)(react * 6.0f);
+            const int mx = 62;
+            const int my = 80 - hop_y;
+            const int mw = 116, mh = 148;
+
+            /* Floor rail */
+            g.hline(32, 232, 176, col::GRID);
+
+            /* Washer Cabinet (CYAN) + Top Control Strip */
+            g.fill_rrect(mx, my, mw, mh, 8, rgb565(10, 16, 22));
+            g.stroke_rrect(mx, my, mw, mh, 8, col::ENC_BLUE);
+            g.hline(mx + 2, my + 28, mw - 4, col::GRID);
+            /* Detergent drawer on top-left */
+            g.stroke_rect(mx + 8, my + 7, 34, 14, col::DIM);
+            g.hline(mx + 14, my + 14, 22, col::TEXT);
+
+            /* Top-right ORANGE (RATE) Program Dial — angle DIRECTLY mirrors RATE (0% = 12:00, 80% = 80% CW!) */
+            const int dcx = mx + mw - 20, dcy = my + 14;
+            g.circle(dcx, dcy, 8, col::ENC_MINT);
+            g.pixel(dcx, dcy - 9, col::DIM); /* 0% top reference tick */
+            const float dial_a = -1.5707963f + rate * dsp::TWO_PI;
+            g.line_thick(dcx, dcy, dcx + (int)(cosf(dial_a) * 6.5f), dcy + (int)(sinf(dial_a) * 6.5f), col::TEXT);
+            /* Status LEDs */
+            g.fill_circle(mx + 56, my + 14, 2, (mix > 0.02f) ? col::ENC_MINT : col::DIM);
+            g.fill_circle(mx + 68, my + 14, 2, (s_wash_spin_bl > 0.10f) ? col::ENC_WHITE : col::GRID);
+
+            /* Giant Circular Porthole Door */
+            const int pcx = mx + mw / 2;
+            const int pcy = my + 86;
+            const int pr  = 41;
+            g.fill_circle(pcx, pcy, pr, col::BG);
+
+            /* Water level baseline (used by both water fill and bobbing objects) */
+            const float w_fill = (mix > 0.02f) ? mix : 0.25f;
+            const int w_base = pcy + pr - 6 - (int)(w_fill * (float)(pr * 2 - 18));
+            const float w_tilt = slosh * (4.0f + depth * 8.0f + s_wash_spin_bl * 7.0f);
+            auto water_surf_y = [&](int dx) -> int {
+                float u = (float)dx / (float)pr;
+                return w_base + (int)(u * w_tilt + sinf(u * 4.5f + s_wash_water_ph * dsp::TWO_PI) * (2.0f + depth * 2.5f));
+            };
+
+            /* Sloshing VIOLET (MIX) Water inside circular drum */
+            if (mix > 0.02f) {
+                for (int dy = -pr + 2; dy <= pr - 2; dy++) {
+                    int wy = pcy + dy;
+                    int half_w = (int)sqrtf((float)(pr * pr - dy * dy)) - 2;
+                    if (half_w <= 1) continue;
+                    for (int dx = -half_w; dx <= half_w; dx += 2) {
+                        int surf = water_surf_y(dx);
+                        if (wy >= surf) {
+                            uint16_t wc = (wy <= surf + 3) ? col::ENC_CORAL : rgb565(34, 14, 58);
+                            g.pixel(pcx + dx, wy, wc);
+                            g.pixel(pcx + dx + 1, wy, wc);
+                        }
+                    }
+                }
+            }
+
+            /* Rotating inner drum lifter paddles when spinning on notes */
+            if (s_wash_spin_bl > 0.05f) {
+                for (int p = 0; p < 3; p++) {
+                    float pa = s_wash_drum_ph * dsp::TWO_PI + (float)p * (dsp::TWO_PI / 3.0f);
+                    int x0 = pcx + (int)(cosf(pa) * (float)(pr - 10));
+                    int y0 = pcy + (int)(sinf(pa) * (float)(pr - 10));
+                    int x1 = pcx + (int)(cosf(pa) * (float)(pr - 3));
+                    int y1 = pcy + (int)(sinf(pa) * (float)(pr - 3));
+                    g.line_thick(x0, y0, x1, y1, col::DIM);
+                }
+            }
+
+            /* White Red-Striped Athletic Sock & Golden Rubber Duck:
+             * Gently bob with the water when idle -> spin around the drum when notes are played! */
+            {
+                /* Idle floating positions right on the gentle water surface */
+                const float idle_sx = (float)(pcx - 16);
+                const float idle_sy = (float)dsp::clampi(water_surf_y(-16) - 3, pcy - 22, pcy + 20);
+                const float idle_ux = (float)(pcx + 14);
+                const float idle_uy = (float)dsp::clampi(water_surf_y(14)  - 2, pcy - 22, pcy + 20);
+
+                /* Note-active spin orbit positions */
+                const float orb_r = 16.0f + depth * 7.0f;
+                const float a1 = s_wash_drum_ph * dsp::TWO_PI;
+                const float spin_sx = (float)pcx + cosf(a1) * orb_r;
+                const float spin_sy = (float)pcy + sinf(a1) * orb_r;
+                const float spin_ux = (float)pcx + cosf(a1 + dsp::PI) * orb_r;
+                const float spin_uy = (float)pcy + sinf(a1 + dsp::PI) * orb_r;
+
+                const float sb = s_wash_spin_bl;
+                const int sx = (int)(idle_sx + (spin_sx - idle_sx) * sb + 0.5f);
+                const int sy = (int)(idle_sy + (spin_sy - idle_sy) * sb + 0.5f);
+                const int ux = (int)(idle_ux + (spin_ux - idle_ux) * sb + 0.5f);
+                const int uy = (int)(idle_uy + (spin_uy - idle_uy) * sb + 0.5f);
+
+                /* Crisp WHITE Athletic Sock with Twin RED Cuff Stripes! */
+                static const int8_t SOCK_X[10] = { -5,  4,  4, 11, 13, 10,  3, -5, -7, -5 };
+                static const int8_t SOCK_Y[10] = { -10,-10,  3,  6, 10, 13, 13, 10,  5,  2 };
+                int16_t spx[10], spy[10];
+                for (int i = 0; i < 10; i++) {
+                    spx[i] = (int16_t)(sx + SOCK_X[i]);
+                    spy[i] = (int16_t)(sy + SOCK_Y[i]);
+                }
+                g.fill_poly(spx, spy, 10, col::TEXT);
+                g.stroke_poly(spx, spy, 10, col::MUTED, false);
+                /* Twin vivid RED athletic stripes near top cuff! */
+                g.fill_rect(sx - 4, sy - 8, 8, 2, col::REC_RED);
+                g.fill_rect(sx - 4, sy - 4, 8, 2, col::REC_RED);
+
+                /* Cute Golden Rubber Duck */
+                g.fill_rrect(ux - 7, uy - 2, 14, 9, 4, col::AMBER);
+                g.fill_circle(ux + 4, uy - 5, 5, col::AMBER);
+                g.fill_rect(ux + 8, uy - 6, 4, 3, col::ENC_MINT);
+                g.pixel(ux + 5, uy - 6, col::BG);
+            }
+
+            /* PINK (DPTH) Soap Bubbles STRICTLY INSIDE the circular porthole drum! */
+            if (depth > 0.04f) {
+                const int nb = 2 + (int)(depth * 8.0f);
+                for (int b = 0; b < nb; b++) {
+                    float br = wrap01(s_wash_water_ph * (0.85f + (float)(b & 3) * 0.18f) + (float)b * 0.19f);
+                    int lane_x = -24 + ((b * 19) % 49);
+                    int bx = pcx + lane_x + (int)(sinf(br * dsp::TWO_PI + (float)b) * 4.0f);
+                    int by = pcy + 28 - (int)(br * 56.0f);
+                    int brad = 2 + (b % 3);
+                    int ddx = bx - pcx, ddy = by - pcy;
+                    int max_r = pr - brad - 3;
+                    if (ddx * ddx + ddy * ddy <= max_r * max_r) {
+                        g.circle(bx, by, brad, (b & 1) ? col::ENC_BLUE : col::ENC_WHITE);
+                        g.pixel(bx - 1, by - 1, col::TEXT);
+                    }
+                }
+            }
+
+            /* Chrome Porthole Rim + Hinge */
+            g.circle(pcx, pcy, pr,     col::TEXT);
+            g.circle(pcx, pcy, pr + 2, col::ENC_BLUE);
+            g.circle(pcx, pcy, pr - 3, col::DIM);
+            g.fill_rect(pcx + pr - 1, pcy - 7, 5, 14, col::TEXT);
+
+        } else if (ft == MODFX_CRUSH) {
+            /* 5. LO-FI CRUSH: Accurate 28x28 Pixel Art Princess Zelda!
+             *    ORANGE(B)=SR pixel block size (1x -> 7x chunky mosaic!),
+             *    PINK(C)=BITS color reduction (16-bit -> 8-bit -> 4-shade Game Boy -> 1-bit neon pink!),
+             *    VIOLET(D)=MIX wipe curtain (pristine <-> crushed),
+             *    NOTES=drops 3 hearts 1-by-1 per note click with crisp hit-glitch jolt (NO sparkles!). */
+            static const char* const ZELDA28[28] = {
+                "............KKKK............",
+                "...........KYYYYK...........",
+                ".........KKYBBBBYKK.........",
+                "........KYYKBBBBKYYK........",
+                ".......KYYYYKKKKYYYYK.......",
+                "......KHHHHHHHHHHHHHHK......",
+                ".....KHHHhHHHHHHHHhHHHK.....",
+                "....KHHHhHHhHHHHhHHhHHHK....",
+                "....KHHHhSSHHHHHHSShHHHK....",
+                "...KSSHHSSSSSSSSSSSSHHSSK...",
+                "..KSSSHHSSKKSSSSKKSSHHSSSK..",
+                "...KSSHHSSWBSSSSBWSSHHSSK...",
+                "....KHHhSSBBSSSSBBSShHHK....",
+                "....KHHhSpSSSSSSSSpShHHK....",
+                "....KHHhSSSSSppSSSSShHHK....",
+                "...KHHWhhSSSSSSSSSShhWHHK...",
+                "...KHHWKKYSSSSSSSSYKKWHHK...",
+                "...KHHhKWWKYYYYYYKWWKhHHK...",
+                "...KHHhKPPPKWWWWKPPPKhHHK...",
+                "...KHHhKPPPKVYYVKPPPKhHHK...",
+                "....KhKKWWKVVVVVVKWWKKhK....",
+                ".....KWWWWKVVYYVVKWWWWK.....",
+                "....KWWWWWKVVYYVVKWWWWWK....",
+                "....KWWWWWKYYVVYYKWWWWWK....",
+                "...KWWWWWWKYYVVYYKWWWWWWK...",
+                "...KWWWWWKKVVVVVVKKWWWWWK...",
+                "...KYYYYYKKVVVVVVKKYYYYYK...",
+                "...KKKKKKKKKKKKKKKKKKKKKK..."
+            };
+
+            auto zelda_rgb = [](char ch, uint8_t& r, uint8_t& gr, uint8_t& b) -> bool {
+                /* Strict EP1 OS Palette Harmony: Cyan, Orange/Amber, Hot Pink, Cosmic Violet, Crisp White */
+                switch (ch) {
+                    case 'K': r = 14;  gr = 14;  b = 26;  return true; /* deep midnight outline */
+                    case 'Y': r = 255; gr = 204; b = 54;  return true; /* EP1 AMBER gold (tiara, Triforce, trim) */
+                    case 'B': r = 56;  gr = 216; b = 255; return true; /* EP1 CYAN (sapphire gem & eyes) */
+                    case 'H': r = 255; gr = 206; b = 96;  return true; /* luminous warm gold hair */
+                    case 'h': r = 255; gr = 134; b = 56;  return true; /* EP1 ORANGE hair shading */
+                    case 'S': r = 255; gr = 224; b = 198; return true; /* clean warm ivory-peach skin */
+                    case 'p': r = 255; gr = 138; b = 196; return true; /* EP1 ROSE cheek blush & smile */
+                    case 'W': r = 255; gr = 255; b = 255; return true; /* crisp EP1 WHITE royal gown */
+                    case 'P': r = 255; gr = 76;  b = 168; return true; /* EP1 HOT PINK shoulder mantle */
+                    case 'V': r = 182; gr = 124; b = 255; return true; /* EP1 COSMIC VIOLET Hyrule tabard */
+                    default:  return false;
+                }
+            };
+
+            /* Drop hearts strictly 1-by-1 on each Note-On click (3 -> 2 -> 1 -> 0 -> 3)! */
+            const uint32_t cur_seq = app.sound.note_on_count();
+            if (!s_zelda_inited) {
+                s_zelda_inited = true;
+                s_zelda_seq    = cur_seq;
+                s_zelda_hearts = 3;
+                s_zelda_hit_ms = 0u;
+            } else if (cur_seq != s_zelda_seq) {
+                s_zelda_seq    = cur_seq;
+                s_zelda_hearts = (s_zelda_hearts > 0) ? (s_zelda_hearts - 1) : 3;
+                s_zelda_hit_ms = now_ms;
+            } else if (s_zelda_hearts == 0 && s_zelda_hit_ms != 0u && now_ms >= s_zelda_hit_ms + 3200u) {
+                s_zelda_hearts = 3;
+            }
+
+            const bool hit_active = (s_zelda_hit_ms != 0u && now_ms >= s_zelda_hit_ms && (now_ms - s_zelda_hit_ms) < 220u);
+            const float hit_k = hit_active ? (1.0f - (float)(now_ms - s_zelda_hit_ms) / 220.0f) : 0.0f;
+
+            /* 3 Retro Heart Containers positioned comfortably below header (y = 78, EP1 Hot Pink!) */
+            {
+                const int hy = 78;
+                for (int h = 0; h < 3; h++) {
+                    int hx = 94 + h * 26;
+                    bool full = (h < s_zelda_hearts);
+                    bool just_lost = (hit_active && h == s_zelda_hearts);
+                    if (full) {
+                        uint16_t hc = col::ENC_WHITE; /* EP1 signature Hot Pink hearts */
+                        g.fill_circle(hx - 3, hy, 3, hc);
+                        g.fill_circle(hx + 3, hy, 3, hc);
+                        g.fill_rect(hx - 6, hy + 1, 13, 3, hc);
+                        g.fill_rect(hx - 4, hy + 4, 9,  2, hc);
+                        g.fill_rect(hx - 2, hy + 6, 5,  2, hc);
+                        g.pixel(hx, hy + 8, hc);
+                        g.pixel(hx - 4, hy - 1, col::TEXT); /* crisp heart shine */
+                    } else {
+                        /* Crisp authentic hollow Zelda empty heart container (clean outer rim, pure black core!) */
+                        uint16_t ec = just_lost ? col::TEXT : col::DIM;
+                        g.fill_circle(hx - 3, hy, 3, ec);
+                        g.fill_circle(hx + 3, hy, 3, ec);
+                        g.fill_rect(hx - 6, hy + 1, 13, 3, ec);
+                        g.fill_rect(hx - 4, hy + 4, 9,  2, ec);
+                        g.fill_rect(hx - 2, hy + 6, 5,  2, ec);
+                        g.pixel(hx, hy + 8, ec);
+                        /* Carve pure black interior leaving crisp 1px heart perimeter */
+                        g.fill_circle(hx - 3, hy, 2, col::BG);
+                        g.fill_circle(hx + 3, hy, 2, col::BG);
+                        g.fill_rect(hx - 5, hy + 1, 11, 2, col::BG);
+                        g.fill_rect(hx - 3, hy + 3, 7,  2, col::BG);
+                        g.fill_rect(hx - 1, hy + 5, 3,  2, col::BG);
+                        g.pixel(hx, hy - 1, ec); /* top center cleft */
+                    }
+                }
+            }
+
+            /* 28x28 Princess Zelda at px_sz=4 (112x112) moved comfortably lower (fy0 = 104..216)! */
+            const int px_sz = 4;
+            const int fw = 28 * px_sz;
+            const int fx0 = 120 - fw / 2;   /* 64 */
+            const int jolt_x = hit_active ? ((((now_ms / 45u) & 1u) ? 3 : -3)) : 0;
+            const int jolt_y = hit_active ? -(int)(hit_k * 4.0f) : 0;
+            const int fy0 = 104 + jolt_y;
+
+            /* Spatial pixelation block size from ORANGE (SR): 1, 2, 3, 4, 6, 7 */
+            static const int BLK_STEPS[6] = {1, 2, 3, 4, 6, 7};
+            int bi = (int)(rate * 5.99f);
+            if (bi < 0) bi = 0;
+            if (bi > 5) bi = 5;
+            const int blk = BLK_STEPS[bi];
+
+            /* VIOLET (MIX) split curtain across Zelda: left = crushed, right = pristine! */
+            const int split_col = (int)(mix * 28.0f + 0.5f);
+
+            /* Outer CRT cartridge frame + ORANGE (SR) corner brackets */
+            g.stroke_rect(fx0 - 5, fy0 - 5, fw + 10, fw + 10, hit_active ? col::ENC_WHITE : col::GRID);
+            g.hline(fx0 - 5, fy0 - 5, 10, col::ENC_MINT);
+            g.vline(fx0 - 5, fy0 - 5, 10, col::ENC_MINT);
+            g.hline(fx0 + fw - 5, fy0 + fw + 4, 10, col::ENC_MINT);
+            g.vline(fx0 + fw + 4, fy0 + fw - 5, 10, col::ENC_MINT);
+
+            /* Render 28x28 Princess Zelda with live spatial pixelation, bit-depth reduction & hit-glitch! */
+            for (int ry = 0; ry < 28; ry++) {
+                int glitch_dx = jolt_x;
+                if (hit_active && ((ry + (int)(now_ms / 60u)) % 6 == 0)) {
+                    glitch_dx += ((ry & 1) ? 4 : -4);
+                }
+                for (int rx = 0; rx < 28; rx++) {
+                    const bool crushed = (rx < split_col);
+                    int sx = rx, sy = ry;
+                    if (crushed && blk > 1) {
+                        sx = (rx / blk) * blk + blk / 2;
+                        sy = (ry / blk) * blk + blk / 2;
+                        if (sx >= 28) sx = 27;
+                        if (sy >= 28) sy = 27;
+                    }
+                    uint8_t r = 0, gr = 0, b = 0;
+                    if (!zelda_rgb(ZELDA28[sy][sx], r, gr, b)) continue;
+
+                    /* Brief hot-pink hit flash on damage frame */
+                    if (hit_active && hit_k > 0.55f) {
+                        int rr = (int)r + 65;
+                        int bb = (int)b + 45;
+                        r = (rr > 255) ? 255u : (uint8_t)rr;
+                        b = (bb > 255) ? 255u : (uint8_t)bb;
+                    }
+
+                    uint16_t pc;
+                    if (crushed) {
+                        /* PINK (BITS): Full EP1 -> 4-Color EP1 Retro -> 4-Shade Cyan/Violet LCD -> 1-Bit Hot Pink! */
+                        int lum = ((int)r * 3 + (int)gr * 6 + (int)b) / 10;
+                        if (depth >= 0.80f) {
+                            /* 1-Bit Dithered EP1 Hot Pink */
+                            int thr = ((rx & 1) ^ (ry & 1)) ? 135 : 95;
+                            pc = (lum >= thr) ? col::ENC_WHITE : rgb565(34, 10, 44);
+                        } else if (depth >= 0.50f) {
+                            /* 4-Shade Retro Handheld LCD in EP1 Cyan / Cosmic Violet tones! */
+                            if      (lum > 200) pc = col::ENC_BLUE;          /* bright cyan highlight */
+                            else if (lum > 145) pc = col::ENC_CORAL;         /* cosmic violet mid */
+                            else if (lum > 80)  pc = rgb565(82, 48, 138);    /* deep retro purple */
+                            else                pc = rgb565(18, 12, 34);     /* dark indigo shadow */
+                        } else if (depth >= 0.22f) {
+                            /* Quantized 4-Encoder EP1 Synth Palette (Cyan / Orange / Pink / Violet) */
+                            if      (lum < 55)          pc = rgb565(18, 14, 32);
+                            else if (b > r + 15)        pc = col::ENC_BLUE;
+                            else if (r > gr + 55)       pc = col::ENC_WHITE;
+                            else if (r > b + 45)        pc = col::ENC_MINT;
+                            else if (lum > 220)         pc = col::TEXT;
+                            else                        pc = col::ENC_CORAL;
+                        } else {
+                            pc = rgb565(r, gr, b);
+                        }
+                    } else {
+                        pc = rgb565(r, gr, b);
+                    }
+                    g.fill_rect(fx0 + rx * px_sz + glitch_dx, fy0 + ry * px_sz, px_sz, px_sz, pc);
+                }
+            }
+
+            /* VIOLET (MIX) Vertical Wipe Curtain */
+            if (mix > 0.01f && mix < 0.99f) {
+                int wx = fx0 + split_col * px_sz;
+                g.vline(wx, fy0 - 6, fw + 12, col::ENC_CORAL);
+                g.fill_circle(wx, fy0 - 6, 2, col::ENC_CORAL);
+                g.fill_circle(wx, fy0 + fw + 6, 2, col::ENC_CORAL);
+            }
+
+        } else {
+            /* 6. PEDAL DRIVE: Angled Toaster Descending Into a Clawfoot Bathtub!
+             *    ORANGE(B)=TONE bread silhouette (Slice / Sourdough Boule / Baguette / Croissant),
+             *    PINK(C)=GAIN pink lever slides down & bread drops/toasts warmly,
+             *    VIOLET(D)=MIX lowers toaster & tilts it progressively more angled into the water,
+             *    NOTES=ONLY makes the bread jump cleanly out and back into the angled toaster slot!
+             *    (Zero rising orange sticks, zero splash dots, crisp jagged polygon lightning bolts!) */
+            s_tub_ph = wrap01(s_tub_ph + dt * 0.38f); /* calm bathtub water ripple */
+            s_zap_ph = wrap01(s_zap_ph + dt * 2.20f); /* readable crisp lightning alternation */
+
+            const int water_y = 192;
+            const int tub_x0 = 36, tub_x1 = 204, tub_y0 = 186, tub_y1 = 230;
+
+            /* Toaster center & progressive nose-dive angle as MIX descends into the water! */
+            const float tcx  = 118.0f;
+            const float tcy  = 116.0f + mix * 74.0f;     /* 116 (high & dry) -> 190 (deep in water!) */
+            const float tilt = mix * 0.48f;              /* 0 deg level -> ~27.5 deg angled dive! */
+            const float ca = cosf(tilt), sa = sinf(tilt);
+
+            auto xf_pt = [&](float lx, float ly, int& ox, int& oy) {
+                ox = (int)(tcx + lx * ca - ly * sa + 0.5f);
+                oy = (int)(tcy + lx * sa + ly * ca + 0.5f);
+            };
+            auto draw_rot_poly = [&](const int8_t* lx, const int8_t* ly, int n,
+                                     float dy_off, float sc, uint16_t fill_c, uint16_t out_c, bool thick) {
+                int16_t px[24], py[24];
+                for (int i = 0; i < n; i++) {
+                    float rx = (float)lx[i] * sc;
+                    float ry = (float)ly[i] * sc + dy_off;
+                    px[i] = (int16_t)(tcx + rx * ca - ry * sa + 0.5f);
+                    py[i] = (int16_t)(tcy + rx * sa + ry * ca + 0.5f);
+                }
+                g.fill_poly(px, py, n, fill_c);
+                if (out_c != fill_c) g.stroke_poly(px, py, n, out_c, thick);
+            };
+
+            /* Squiggly Power Cord from wall outlet to the angled toaster's right base */
+            {
+                int plug_x = 216, plug_y = 66;
+                int cord_x, cord_y;
+                xf_pt(40.0f, 15.0f, cord_x, cord_y);
+                g.stroke_rect(plug_x - 5, plug_y - 6, 10, 12, col::DIM);
+                g.pixel(plug_x - 2, plug_y - 2, col::TEXT);
+                g.pixel(plug_x + 2, plug_y - 2, col::TEXT);
+                g.quad_bezier(plug_x - 5, plug_y + 2, 206, cord_y + 10, cord_x, cord_y, col::DIM, false);
+            }
+
+            /* Back rim of recessed top bread slot drawn behind bread so bread sits INSIDE the slot! */
+            {
+                static const int8_t SBK_X[6] = {-25,-21, 21, 25, 21,-21};
+                static const int8_t SBK_Y[6] = {-24,-27,-27,-24,-21,-21};
+                draw_rot_poly(SBK_X, SBK_Y, 6, 0.0f, 1.0f, col::BG, col::ENC_BLUE, false);
+            }
+
+            /* 1) EP1-Palette Neon-Orange Bread Silhouettes sticking out of the domed toaster slot!
+             *    Dark roasted interior + glowing Sunset-Orange (TONE) crust + Amber inner detail
+             *    matches the exact dark-interior neon-contour style of Chorus, Flanger & Tremolo!
+             *    NOTE REACTIVITY = ONLY bread jumping cleanly out & back in along the slot axis! */
+            {
+                const int b_shape = (int)(rate * 3.99f);
+                const float jump  = (1.0f - depth * 0.70f) * 14.0f + react * 22.0f;
+                const float dy_b  = -18.0f - jump; /* seated cleanly inside the domed -26 top slot; leaps out on notes! */
+
+                /* EP1 dark warm-orange interior brightening gently as GAIN toasts + glowing Sunset-Orange crust */
+                uint16_t b_fill  = rgb565((uint8_t)(46 + (int)(depth * 32.0f)),
+                                          (uint8_t)(20 + (int)(depth * 14.0f)),
+                                          (uint8_t)(8  + (int)(depth * 4.0f)));
+                uint16_t b_inner = rgb565((uint8_t)(28 + (int)(depth * 24.0f)),
+                                          (uint8_t)(12 + (int)(depth * 10.0f)), 6u);
+                uint16_t crust_c = col::ENC_MINT; /* exact EP1 Sunset Orange (Knob B = TONE) */
+                uint16_t line_c  = (depth > 0.60f) ? col::ENC_MINT : col::AMBER;
+
+                if (b_shape == 0) {
+                    /* Classic Sandwich Bread Slice (arched mushroom crown!) */
+                    static const int8_t SL_OX[14] = {-20,-20,-24,-25,-22,-14, -4,  4, 14, 22, 25, 24, 20, 20};
+                    static const int8_t SL_OY[14] = { 16, -4, -8,-14,-20,-24,-26,-26,-24,-20,-14, -8, -4, 16};
+                    static const int8_t SL_IX[13] = {-15,-15,-19,-20,-17,-11,  0, 11, 17, 20, 19, 15, 15};
+                    static const int8_t SL_IY[13] = { 14, -5, -9,-14,-18,-21,-22,-21,-18,-14, -9, -5, 14};
+                    draw_rot_poly(SL_OX, SL_OY, 14, dy_b, 0.94f, b_fill,  crust_c, true);
+                    draw_rot_poly(SL_IX, SL_IY, 13, dy_b, 0.94f, b_inner, line_c,  false);
+                } else if (b_shape == 1) {
+                    /* Artisanal Sourdough Boule with glowing score slashes */
+                    static const int8_t BO_OX[11] = {-28,-29,-26,-19,-10,  0, 10, 19, 26, 29, 28};
+                    static const int8_t BO_OY[11] = { 14,  4, -6,-15,-21,-23,-21,-15, -6,  4, 14};
+                    draw_rot_poly(BO_OX, BO_OY, 11, dy_b + 3.0f, 0.94f, b_fill, crust_c, true);
+                    for (int s = -1; s <= 1; s++) {
+                        int x0, y0, x1, y1;
+                        xf_pt((float)(s * 11 - 5) * 0.94f, dy_b + 3.0f - 10.0f * 0.94f, x0, y0);
+                        xf_pt((float)(s * 11 + 4) * 0.94f, dy_b + 3.0f +  1.0f * 0.94f, x1, y1);
+                        g.line_thick(x0, y0, x1, y1, line_c);
+                    }
+                } else if (b_shape == 2) {
+                    /* Tall Tapered French Baguette with 4 diagonal score slashes */
+                    static const int8_t BG_OX[11] = {-11,-12,-11, -8, -3,  0,  3,  8, 11, 12, 11};
+                    static const int8_t BG_OY[11] = { 20,  4,-14,-28,-36,-38,-36,-28,-14,  4, 20};
+                    draw_rot_poly(BG_OX, BG_OY, 11, dy_b + 5.0f, 0.96f, b_fill, crust_c, true);
+                    for (int s = 0; s < 4; s++) {
+                        int x0, y0, x1, y1;
+                        float sy = dy_b + 5.0f - 21.0f + (float)s * 9.5f;
+                        xf_pt(-6.0f, sy + 3.0f, x0, y0);
+                        xf_pt( 6.0f, sy - 4.0f, x1, y1);
+                        g.line_thick(x0, y0, x1, y1, line_c);
+                    }
+                } else {
+                    /* Layered Golden-Orange French Croissant with scalloped ribs */
+                    static const int8_t CR_OX[20] = {-28,-25,-19,-11, -5,  0,  5, 11, 19, 25, 28, 22, 17, 11,  5,  0, -5,-11,-17,-22};
+                    static const int8_t CR_OY[20] = { 12,  1, -8,-15,-18,-19,-18,-15, -8,  1, 12, 14,  7,  2,  0, -1,  0,  2,  7, 14};
+                    draw_rot_poly(CR_OX, CR_OY, 20, dy_b + 4.0f, 0.98f, b_fill, crust_c, true);
+                    static const int8_t C_TOP[4] = {-14, -6,  6, 14};
+                    static const int8_t C_BOT[4] = { -9, -4,  4,  9};
+                    for (int s = 0; s < 4; s++) {
+                        int x0, y0, x1, y1;
+                        xf_pt((float)C_TOP[s] * 0.98f, dy_b + 4.0f - 11.0f * 0.98f, x0, y0);
+                        xf_pt((float)C_BOT[s] * 0.98f, dy_b + 4.0f +  1.0f * 0.98f, x1, y1);
+                        g.line_thick(x0, y0, x1, y1, line_c);
+                    }
+                }
+            }
+
+            /* 2) Classic Retro Domed SVG Toaster Silhouette (CYAN) + Front Dial + Plinth + PINK Lever */
+            {
+                /* Tapered 1950s curved domed retro chrome shell */
+                static const int8_t TH_X[12] = {-40,-42,-41,-37,-29,-18, 18, 29, 37, 41, 42, 40};
+                static const int8_t TH_Y[12] = { 18,  6, -8,-18,-24,-26,-26,-24,-18, -8,  6, 18};
+                draw_rot_poly(TH_X, TH_Y, 12, 0.0f, 1.0f, rgb565(10, 22, 32), col::ENC_BLUE, true);
+
+                /* Front lip of recessed top bread slot + glowing ORANGE coil bar */
+                static const int8_t SL_X[4] = {-25, 25, 22,-22};
+                static const int8_t SL_Y[4] = {-23,-23,-20,-20};
+                draw_rot_poly(SL_X, SL_Y, 4, 0.0f, 1.0f, col::BG, col::DIM, false);
+                if (depth > 0.12f) {
+                    int x0, y0, x1, y1;
+                    xf_pt(-20.0f, -21.5f, x0, y0);
+                    xf_pt( 20.0f, -21.5f, x1, y1);
+                    g.line_thick(x0, y0, x1, y1, col::ENC_MINT);
+                }
+
+                /* Curved chrome specular glint on upper-left domed shoulder */
+                int s0x, s0y, s1x, s1y, s2x, s2y;
+                xf_pt(-34.0f, -8.0f,  s0x, s0y);
+                xf_pt(-31.0f, -15.0f, s1x, s1y);
+                xf_pt(-24.0f, -19.0f, s2x, s2y);
+                g.line_thick(s0x, s0y, s1x, s1y, col::TEXT);
+                g.line_thick(s1x, s1y, s2x, s2y, col::TEXT);
+
+                /* Two sleek horizontal deco chrome trim lines on left-center body */
+                for (int r = 0; r < 2; r++) {
+                    int rx0, ry0, rx1, ry1;
+                    float ry = 4.0f + (float)r * 5.0f;
+                    xf_pt(-33.0f, ry, rx0, ry0);
+                    xf_pt(  7.0f, ry, rx1, ry1);
+                    g.line(rx0, ry0, rx1, ry1, rgb565(42, 92, 118));
+                }
+
+                /* Iconic round browning-control dial on lower-right front face! */
+                int dcx, dcy, dpx, dpy;
+                xf_pt(24.0f, 6.0f, dcx, dcy);
+                g.fill_circle(dcx, dcy, 6, rgb565(6, 14, 22));
+                g.circle(dcx, dcy, 6, col::ENC_BLUE);
+                float d_ang = -2.0f + depth * 3.8f;
+                xf_pt(24.0f + cosf(d_ang) * 4.5f, 6.0f + sinf(d_ang) * 4.5f, dpx, dpy);
+                g.line_thick(dcx, dcy, dpx, dpy, col::TEXT);
+
+                /* Flared retro chrome base plinth + 2 stubby rounded feet */
+                static const int8_t BS_X[4] = {-44, 44, 43,-43};
+                static const int8_t BS_Y[4] = { 18, 18, 23, 23};
+                static const int8_t FL_X[4] = {-33,-21,-22,-32};
+                static const int8_t FL_Y[4] = { 23, 23, 27, 27};
+                static const int8_t FR_X[4] = { 21, 33, 32, 22};
+                static const int8_t FR_Y[4] = { 23, 23, 27, 27};
+                draw_rot_poly(BS_X, BS_Y, 4, 0.0f, 1.0f, rgb565(18, 36, 48), col::ENC_BLUE, false);
+                draw_rot_poly(FL_X, FL_Y, 4, 0.0f, 1.0f, col::DIM, col::ENC_BLUE, false);
+                draw_rot_poly(FR_X, FR_Y, 4, 0.0f, 1.0f, col::DIM, col::ENC_BLUE, false);
+
+                /* Prominent vertical lever track + iconic PINK (GAIN) T-bar plunger handle on right! */
+                int gx0, gy0, gx1, gy1;
+                xf_pt(43.0f, -12.0f, gx0, gy0); xf_pt(43.0f, 12.0f, gx1, gy1);
+                g.line_thick(gx0, gy0, gx1, gy1, col::DIM);
+                const float ly_lev = -10.0f + depth * 20.0f;
+                static const int8_t LS_X[4] = { 41, 49, 49, 41 };
+                static const int8_t LS_Y[4] = { -2, -2,  2,  2 };
+                static const int8_t LK_X[4] = { 48, 54, 54, 48 };
+                static const int8_t LK_Y[4] = { -5, -5,  5,  5 };
+                draw_rot_poly(LS_X, LS_Y, 4, ly_lev, 1.0f, col::ENC_WHITE, col::ENC_WHITE, false);
+                draw_rot_poly(LK_X, LK_Y, 4, ly_lev, 1.0f, col::ENC_WHITE, col::TEXT,      false);
+            }
+
+            /* 3) Clawfoot Bathtub + Calm Shimmering Water drawn IN FRONT so toaster submerges! */
+            {
+                const float w_amp = 1.4f + mix * 2.4f;
+                for (int wx = tub_x0 + 3; wx <= tub_x1 - 3; wx += 2) {
+                    int wy = water_y + (int)(sinf((float)wx * 0.10f + s_tub_ph * dsp::TWO_PI) * w_amp);
+                    int bot_y = tub_y1 - 1;
+                    if (wx < tub_x0 + 22) {
+                        float u = (float)(tub_x0 + 22 - wx) / 22.0f;
+                        bot_y = tub_y1 - 1 - (int)(u * u * 34.0f);
+                    } else if (wx > tub_x1 - 22) {
+                        float u = (float)(wx - (tub_x1 - 22)) / 22.0f;
+                        bot_y = tub_y1 - 1 - (int)(u * u * 34.0f);
+                    }
+                    if (wy < bot_y) {
+                        g.vline(wx, wy, bot_y - wy, rgb565(30, 14, 52));
+                        g.vline(wx + 1, wy, bot_y - wy, rgb565(30, 14, 52));
+                        g.pixel(wx, wy, col::ENC_CORAL);
+                        g.pixel(wx + 1, wy, col::ENC_CORAL);
+                    }
+                }
+                /* Clawfoot Bathtub Shell */
+                g.hline(tub_x0 - 4, tub_y0,     (tub_x1 - tub_x0) + 8, col::TEXT);
+                g.hline(tub_x0 - 4, tub_y0 + 1, (tub_x1 - tub_x0) + 8, col::TEXT);
+                g.quad_bezier(tub_x0, tub_y0 + 2, tub_x0 + 4, tub_y1, tub_x0 + 22, tub_y1, col::TEXT, true);
+                g.quad_bezier(tub_x1, tub_y0 + 2, tub_x1 - 4, tub_y1, tub_x1 - 22, tub_y1, col::TEXT, true);
+                g.hline(tub_x0 + 22, tub_y1,     (tub_x1 - tub_x0) - 44, col::TEXT);
+                g.hline(tub_x0 + 22, tub_y1 - 1, (tub_x1 - tub_x0) - 44, col::ENC_CORAL);
+                /* Clawfeet */
+                g.line_thick(tub_x0 + 24, tub_y1, tub_x0 + 19, tub_y1 + 8, col::TEXT);
+                g.fill_circle(tub_x0 + 18, tub_y1 + 8, 2, col::ENC_MINT);
+                g.line_thick(tub_x1 - 24, tub_y1, tub_x1 - 19, tub_y1 + 8, col::TEXT);
+                g.fill_circle(tub_x1 - 18, tub_y1 + 8, 2, col::ENC_MINT);
+
+                /* 4) CRISP JAGGED POLYGON LIGHTNING BOLTS when angled toaster enters the water!
+                 *    (Zero splash dots, zero straight white sticks — real iconic jagged thunderbolts!) */
+                int low_x, low_y;
+                xf_pt(34.0f, 22.0f, low_x, low_y); /* lowest right corner of tilted toaster */
+                if (low_y >= water_y - 4) {
+                    /* Tapered multi-segment lightning bolt helper (angle_rad = direction from origin!) */
+                    auto draw_bolt = [&](int ox, int oy, float ang_rad, float sc, uint16_t fill_c, uint16_t rim_c) {
+                        static const int8_t BX[10] = {  0, 18, 12, 32, 24, 44, 20, 26,  8, 14 };
+                        static const int8_t BY[10] = {  0, -5,  2, -4,  3,  0,  8,  3,  7,  1 };
+                        float cb = cosf(ang_rad), sb = sinf(ang_rad);
+                        int16_t px[10], py[10];
+                        for (int i = 0; i < 10; i++) {
+                            float rx = (float)BX[i] * sc;
+                            float ry = (float)BY[i] * sc;
+                            px[i] = (int16_t)(ox + rx * cb - ry * sb + 0.5f);
+                            py[i] = (int16_t)(oy + rx * sb + ry * cb + 0.5f);
+                        }
+                        g.fill_poly(px, py, 10, fill_c);
+                        g.stroke_poly(px, py, 10, rim_c, false);
+                    };
+
+                    const int phase_step = (s_zap_ph < 0.5f) ? 0 : 1;
+                    const float bsc = 0.72f + mix * 0.42f;
+                    /* Primary right-side jagged EP1 Sunset-Orange/Gold thunderbolt shooting up-right */
+                    draw_bolt(low_x - 2, water_y - 2, phase_step ? -0.68f : -0.92f, bsc, col::ENC_MINT, col::TEXT);
+                    /* Secondary left-side electric EP1 Cyan jagged bolt shooting up-left from water */
+                    draw_bolt((int)tcx - 30, water_y - 4, phase_step ? -2.42f : -2.18f, bsc * 0.90f, col::ENC_BLUE, col::TEXT);
+                    /* Third crisp EP1 Hot-Pink spark bolt arcing up from right waterline when deep (MIX > 75%) */
+                    if (mix > 0.75f) {
+                        draw_bolt(low_x + 10, water_y - 1, phase_step ? -0.28f : -0.45f, bsc * 0.74f, col::ENC_WHITE, col::TEXT);
+                    }
+                    (void)retro;
+                }
+            }
+        }
+
+        const char* lb1 = (ft == MODFX_CRUSH) ? "SR"   : ((ft == MODFX_DRIVE) ? "TONE" : "RATE");
+        const char* lb2 = (ft == MODFX_CRUSH) ? "BITS" : ((ft == MODFX_DRIVE) ? "GAIN" : "DPTH");
+        Canvas::fmt_pct(rate,  b1, sizeof(b1));
+        Canvas::fmt_pct(depth, b2, sizeof(b2));
+        Canvas::fmt_pct(mix,   b3, sizeof(b3));
+        g.draw_knob_min(0, "FX",  FX_SHORT[ft], col::ENC_BLUE);
+        g.draw_knob_min(1, lb1,   b1,           col::ENC_MINT);
+        g.draw_knob_min(2, lb2,   b2,           col::ENC_WHITE);
+        g.draw_knob_min(3, "MIX", b3,           col::ENC_CORAL);
     }
 }
 
@@ -2564,38 +4359,45 @@ static void draw_view_mem(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) {
         float tu = app.tape.pool_usage01();
         float su = (app.sound.sample_buf().capacity > 0)
                  ? ((float)app.sound.sample_buf().length / (float)app.sound.sample_buf().capacity) : 0.0f;
-        char tp[8], sp[8];
+        float mu = (float)MultisampleBank::pool_used_pct() * 0.01f;
+        char tp[8], sp[8], mp[8];
         Canvas::fmt_pct(tu, tp, sizeof(tp));
         Canvas::fmt_pct(su, sp, sizeof(sp));
+        Canvas::fmt_pct(mu, mp, sizeof(mp));
 
-        g.text(16, 66, "TAPE POOL", col::MUTED, 1);
-        g.text_right(224, 66, tp, col::ENC_BLUE, 1);
-        g.hline(16, 82, 208, col::GRID);
-        g.fill_rect(16, 81, (int)(tu * 208.0f), 3, col::ENC_BLUE);
+        g.text(16, 56, "TAPE POOL", col::MUTED, 1);
+        g.text_right(224, 56, tp, col::ENC_BLUE, 1);
+        g.hline(16, 72, 208, col::GRID);
+        g.fill_rect(16, 71, (int)(tu * 208.0f), 3, col::ENC_BLUE);
 
-        g.text(16, 118, "SAMPLE POOL", col::MUTED, 1);
-        g.text_right(224, 118, sp, col::ENC_MINT, 1);
-        g.hline(16, 134, 208, col::GRID);
-        g.fill_rect(16, 133, (int)(su * 208.0f), 3, col::ENC_MINT);
+        g.text(16, 98, "SAMPLE POOL", col::MUTED, 1);
+        g.text_right(224, 98, sp, col::ENC_MINT, 1);
+        g.hline(16, 114, 208, col::GRID);
+        g.fill_rect(16, 113, (int)(su * 208.0f), 3, col::ENC_MINT);
 
-        g.text(16, 174, "SD CARD", col::MUTED, 1);
-        g.text_right(224, 174, app.sd_ready ? "READY" : "NO SD", app.sd_ready ? col::ENC_MINT : col::REC_RED, 1);
+        g.text(16, 140, "MULTI POOL", col::MUTED, 1);
+        g.text_right(224, 140, mp, col::ENC_WHITE, 1);
+        g.hline(16, 156, 208, col::GRID);
+        g.fill_rect(16, 155, (int)(mu * 208.0f), 3, col::ENC_WHITE);
 
-        g.text(16, 208, "AUTO SAVE", col::MUTED, 1);
-        g.text_right(224, 208, app.settings.auto_recovery ? "ON" : "OFF", col::AMBER, 1);
+        g.text(16, 184, "SD CARD", col::MUTED, 1);
+        g.text_right(224, 184, app.sd_ready ? "READY" : "NO SD", app.sd_ready ? col::ENC_MINT : col::REC_RED, 1);
 
-        g.text(16, 242, "POWER", col::MUTED, 1);
+        g.text(16, 214, "AUTO SAVE", col::MUTED, 1);
+        g.text_right(224, 214, app.settings.auto_recovery ? "ON" : "OFF", col::AMBER, 1);
+
+        g.text(16, 244, "POWER", col::MUTED, 1);
         if (app.power_plugged_in) {
-            g.text_right(224, 242, "PLUGGED IN", col::ENC_BLUE, 1);
+            g.text_right(224, 244, "PLUGGED IN", col::ENC_BLUE, 1);
         } else {
             static const char* B_PCT[5] = {"LOW", "25%", "50%", "75%", "100%"};
             uint8_t bl = (app.battery_level <= 4u) ? app.battery_level : 4u;
             uint16_t bc = (bl >= 3u) ? col::ENC_MINT : ((bl == 2u) ? col::AMBER : col::REC_RED);
-            g.text_right(224, 242, B_PCT[bl], bc, 1);
+            g.text_right(224, 244, B_PCT[bl], bc, 1);
         }
 
-        g.text(16, 276, "PATCH STATE", col::MUTED, 1);
-        g.text_right(224, 276, app.patch_dirty ? "UNSAVED*" : "CLEAN", app.patch_dirty ? col::AMBER : col::DIM, 1);
+        g.text(16, 274, "PATCH STATE", col::MUTED, 1);
+        g.text_right(224, 274, app.patch_dirty ? "UNSAVED*" : "CLEAN", app.patch_dirty ? col::AMBER : col::DIM, 1);
     }
 }
 
@@ -2771,6 +4573,7 @@ static void draw_view_settings(Canvas& g, const GrooveboxApp& app, uint32_t now_
 
     if (app.hw_diag_line1[0]) g.text(14, 240, app.hw_diag_line1, col::ENC_BLUE, 1);
     if (app.hw_diag_line2[0]) g.text(14, 260, app.hw_diag_line2, col::AMBER, 1);
+    g.text_center(120, 294, "OK:CREDITS", col::DIM, 1);
 }
 
 /* ==================== MINIMAL POPUPS ON PURE BLACK ==================== */
@@ -2816,11 +4619,12 @@ static void draw_popups(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) {
         g.stroke_rect(12, 82, 216, 146, col::ENC_BLUE);
         const char* title = "RENAME";
         switch (app.name_kind) {
-            case NAME_PROJECT_RETITLE: title = "RETITLE PROJECT"; break;
-            case NAME_PATCH_RENAME:    title = "RENAME PATCH";    break;
-            case NAME_PATCH_SAVE_NEW:  title = "SAVE PATCH AS";   break;
-            case NAME_SAMPLE_RENAME:   title = "RENAME SAMPLE";   break;
-            case NAME_SAMPLE_SAVE_NEW: title = "SAVE SAMPLE AS";  break;
+            case NAME_PROJECT_RETITLE:  title = "RETITLE PROJECT";  break;
+            case NAME_PATCH_RENAME:     title = "RENAME PATCH";     break;
+            case NAME_PATCH_SAVE_NEW:   title = "SAVE PATCH AS";    break;
+            case NAME_SAMPLE_RENAME:    title = "RENAME SAMPLE";    break;
+            case NAME_SAMPLE_SAVE_NEW:  title = "SAVE SAMPLE AS";   break;
+            case NAME_MULTISAMPLE_SAVE: title = "SAVE MULTISAMPLE"; break;
             default: break;
         }
         g.text_center(120, 94, title, col::ENC_BLUE, 1);
@@ -2868,6 +4672,35 @@ static void draw_popups(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) {
         g.text_center(120, 128, item, col::TEXT, 1);
         g.text(38, 160, "OK",  col::REC_RED, 1); g.text(78, 160, "CONFIRM", col::TEXT, 1);
         g.text(38, 182, "CLR", col::MUTED, 1);   g.text(78, 182, "CANCEL",  col::MUTED, 1);
+    } else if (app.active_popup == POPUP_CREDITS) {
+        /* Full-Screen Minimalist Credits Card (accessible via OK on SETUP!) */
+        g.fill_rect(8, 8, 224, 304, col::BG);
+        g.stroke_rect(8, 8, 224, 304, col::ENC_BLUE);
+
+        g.text_center(120, 18, "EP1 OS", col::TEXT, 2);
+        g.text_center(120, 44, "V9.1.24  CREDITS", col::ENC_BLUE, 1);
+        g.hline(20, 58, 200, col::GRID);
+
+        g.text_center(120, 68,  "CREATED BY", col::DIM, 1);
+        g.text_center(120, 82,  "WILLIAM CHOI-KIM", col::TEXT, 1);
+
+        g.text_center(120, 102, "HARDWARE PLATFORM", col::DIM, 1);
+        g.text_center(120, 116, "SONICWARE ELZ_1 PLAY", col::ENC_MINT, 1);
+
+        g.text_center(120, 136, "SPECIAL THANKS", col::DIM, 1);
+        g.text_center(120, 150, "STEFANO VINCI", col::ENC_WHITE, 1);
+        g.text_center(120, 164, "FEEDBACK & SOUND IDEAS", col::MUTED, 1);
+
+        g.hline(20, 180, 200, col::GRID);
+        g.text_center(120, 188, "OPEN SOURCE & TOOLS", col::ENC_CORAL, 1);
+        g.text_center(120, 204, "TI C6000  /  MINGW GCC", col::MUTED, 1);
+        g.text_center(120, 218, "OPEN-XY  /  BRAIDS", col::MUTED, 1);
+        g.text_center(120, 232, "SFZ  /  SERUM  /  SURGE", col::MUTED, 1);
+        g.text_center(120, 246, "PYTHON  /  PILLOW  /  WIN32", col::MUTED, 1);
+        g.text_center(120, 260, "BUBBLER ONE TYPEFACE", col::MUTED, 1);
+
+        g.hline(20, 278, 200, col::GRID);
+        g.text_center(120, 288, "OK / CLR : CLOSE", col::DIM, 1);
     }
 
     /* Toast popups intentionally omitted for a clean, distraction-free UI! */
@@ -2893,6 +4726,39 @@ void render_app(Canvas& g, const GrooveboxApp& app, uint32_t now_ms) {
     }
 
     draw_popups(g, app, now_ms);
+}
+
+void render_boot_splash(Canvas& g, const char* stage, const char* detail, int pct) {
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    g.clear(col::BG);
+
+    /* Minimalist dual-reel tape emblem centered above wordmark (matches exact EP1 vector language) */
+    const int cx = 120, cy = 98;
+    g.stroke_rect(cx - 28, cy - 15, 56, 30, col::GRID);
+    g.circle(cx - 12, cy, 8, col::ENC_BLUE);
+    g.circle(cx + 12, cy, 8, col::ENC_BLUE);
+    g.fill_circle(cx - 12, cy, 2, col::TEXT);
+    g.fill_circle(cx + 12, cy, 2, col::TEXT);
+    g.hline(cx - 12, cy - 8, 24, col::ENC_BLUE);
+    g.hline(cx - 12, cy + 8, 24, col::DIM);
+
+    /* Bold EP1 OS Wordmark + Version */
+    g.text_center(120, 130, "EP1 OS", col::TEXT, 2);
+    g.text_center(120, 158, "V9.1.24", col::ENC_BLUE, 1);
+
+    /* Sleek Progress Bar */
+    const int bx = 46, by = 182, bw = 148, bh = 5;
+    g.stroke_rect(bx, by, bw, bh, col::GRID);
+    int fw = ((bw - 2) * pct) / 100;
+    if (fw > 0) g.fill_rect(bx + 1, by + 1, fw, bh - 2, col::ENC_BLUE);
+
+    if (stage && stage[0]) {
+        g.text_center(120, 198, stage, col::MUTED, 1);
+    }
+    if (detail && detail[0]) {
+        g.text_center(120, 214, detail, col::DIM, 1);
+    }
 }
 
 } // namespace ui

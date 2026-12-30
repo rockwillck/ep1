@@ -525,6 +525,61 @@ void Canvas::fill_circle(int cx, int cy, int r, uint16_t color) {
     }
 }
 
+void Canvas::fill_poly(const int16_t* xs, const int16_t* ys, int n, uint16_t color) {
+    if (!xs || !ys || n < 3) return;
+    int min_y = ys[0], max_y = ys[0];
+    for (int i = 1; i < n; i++) {
+        if (ys[i] < min_y) min_y = ys[i];
+        if (ys[i] > max_y) max_y = ys[i];
+    }
+    if (max_y < 0 || min_y >= LCD_H) return;
+    if (min_y < 0) min_y = 0;
+    if (max_y >= LCD_H) max_y = LCD_H - 1;
+
+    int16_t nodes[32];
+    for (int y = min_y; y <= max_y; y++) {
+        int cnt = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1 == n) ? 0 : (i + 1);
+            int y0 = ys[i], y1 = ys[j];
+            if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y)) {
+                if (cnt < 32) {
+                    int x0 = xs[i], x1 = xs[j];
+                    int32_t ix = (int32_t)x0 + ((int32_t)(y - y0) * (int32_t)(x1 - x0)) / (int32_t)(y1 - y0);
+                    nodes[cnt++] = (int16_t)ix;
+                }
+            }
+        }
+        /* Insertion sort intersections ascending */
+        for (int i = 1; i < cnt; i++) {
+            int16_t key = nodes[i];
+            int j = i - 1;
+            while (j >= 0 && nodes[j] > key) {
+                nodes[j + 1] = nodes[j];
+                j--;
+            }
+            nodes[j + 1] = key;
+        }
+        for (int k = 0; k + 1 < cnt; k += 2) {
+            int x0 = nodes[k];
+            int x1 = nodes[k + 1];
+            if (x1 < 0 || x0 >= LCD_W) continue;
+            if (x0 < 0) x0 = 0;
+            if (x1 >= LCD_W) x1 = LCD_W - 1;
+            if (x1 >= x0) hline(x0, y, x1 - x0 + 1, color);
+        }
+    }
+}
+
+void Canvas::stroke_poly(const int16_t* xs, const int16_t* ys, int n, uint16_t color, bool thick) {
+    if (!xs || !ys || n < 2) return;
+    for (int i = 0; i < n; i++) {
+        int j = (i + 1 == n) ? 0 : (i + 1);
+        if (thick) line_thick(xs[i], ys[i], xs[j], ys[j], color);
+        else       line(xs[i], ys[i], xs[j], ys[j], color);
+    }
+}
+
 static inline const SmoothFont& pick_font(int scale) {
     if (scale >= 3) return FONT_XL;
     if (scale == 2) return FONT_MD;

@@ -385,16 +385,20 @@ static inline uint32_t clus_to_lba(uint32_t clus) {
     return g_sd.data_lba + (clus - 2u) * g_sd.sec_per_clus;
 }
 
-/* Locate an existing 8.3 entry in root directory (returns 0 if found) */
-static int find_root_entry(const char name11[11], uint32_t* out_lba, uint32_t* out_off,
-                           uint32_t* out_clus, uint32_t* out_size,
-                           uint32_t* free_lba, uint32_t* free_off) {
-    if (free_lba) *free_lba = 0u;
-    if (free_off) *free_off = 0u;
+/* Locate an existing 8.3 entry in any directory cluster chain (want_dir=0: file, want_dir=1: subdir) */
+static int find_entry_in_dir(uint32_t dir_clus, const char name11[11], int want_dir,
+                             uint32_t* out_lba, uint32_t* out_off,
+                             uint32_t* out_clus, uint32_t* out_size,
+                             uint32_t* free_lba, uint32_t* free_off,
+                             uint32_t* last_clus) {
+    if (free_lba)  *free_lba  = 0u;
+    if (free_off)  *free_off  = 0u;
+    if (last_clus) *last_clus = dir_clus;
     int got_free = 0;
 
-    uint32_t clus = g_sd.root_clus;
-    for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+    uint32_t clus = dir_clus;
+    for (int hop = 0; hop < 64 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        if (last_clus) *last_clus = clus;
         uint32_t base = clus_to_lba(clus);
         for (uint32_t s = 0; s < g_sd.sec_per_clus; s++) {
             uint32_t lba = base + s;
@@ -411,7 +415,12 @@ static int find_root_entry(const char name11[11], uint32_t* out_lba, uint32_t* o
                     continue;
                 }
                 uint8_t attr = g_sec_buf[off + 11u];
-                if (attr & 0x18u) continue; /* skip LFN/Volume/Subdir */
+                if (attr == 0x0Fu || (attr & 0x08u)) continue; /* skip LFN / Volume */
+                if (want_dir) {
+                    if ((attr & 0x10u) == 0u) continue;
+                } else {
+                    if ((attr & 0x10u) != 0u) continue;
+                }
                 int eq = 1;
                 for (int k = 0; k < 11; k++) {
                     if (g_sec_buf[off + k] != (uint8_t)name11[k]) { eq = 0; break; }
@@ -429,6 +438,13 @@ static int find_root_entry(const char name11[11], uint32_t* out_lba, uint32_t* o
         clus = fat_get(clus);
     }
     return -1;
+}
+
+/* Locate an existing 8.3 entry in root directory (returns 0 if found) */
+static int find_root_entry(const char name11[11], uint32_t* out_lba, uint32_t* out_off,
+                           uint32_t* out_clus, uint32_t* out_size,
+                           uint32_t* free_lba, uint32_t* free_off) {
+    return find_entry_in_dir(g_sd.root_clus, name11, 0, out_lba, out_off, out_clus, out_size, free_lba, free_off, 0);
 }
 
 /* ---------- Public Storage API ---------- */
@@ -559,10 +575,18 @@ int elz_sd_read_file(const char name11[11], void* dst, uint32_t max_bytes, uint3
     while (rem > 0u && clus >= 2u && clus < 0x0FFFFFF8u) {
         uint32_t base = clus_to_lba(clus);
         for (uint32_t s = 0; s < g_sd.sec_per_clus && rem > 0u; s++) {
-            if (sd_read_sec(base + s, g_sec_buf) != 0) return -3;
-            uint32_t n = (rem > 512u) ? 512u : rem;
-            for (uint32_t i = 0; i < n; i++) *outp++ = g_sec_buf[i];
-            rem -= n;
+            if (rem >= 512u && (((uintptr_t)outp & 3u) == 0u)) {
+                /* Direct 32-bit-aligned sector read straight into caller buffer (zero memcpy overhead!) */
+                if (sd_read_sec(base + s, outp) != 0) return -3;
+                outp += 512u;
+                rem  -= 512u;
+            } else {
+                if (sd_read_sec(base + s, g_sec_buf) != 0) return -3;
+                uint32_t n = (rem > 512u) ? 512u : rem;
+                memcpy(outp, g_sec_buf, n);
+                outp += n;
+                rem  -= n;
+            }
         }
         if (rem > 0u) clus = fat_get(clus);
     }
@@ -581,13 +605,36 @@ int elz_sd_delete_file(const char name11[11]) {
     return 0;
 }
 
-int elz_sd_write_file(const char name11[11], const void* src, uint32_t size) {
-    if (!g_sd.ready) { g_sd_last_stage = 10u; g_sd_last_err = -1; return -1; }
+static uint32_t sd_extend_dir_cluster(uint32_t last_clus) {
+    uint32_t c = fat_alloc_cluster(g_alloc_hint);
+    if (c == 0u) return 0u;
+    memset(g_sec_buf, 0, 512u);
+    uint32_t base = clus_to_lba(c);
+    for (uint32_t s = 0u; s < g_sd.sec_per_clus; s++) {
+        if (sd_write_sec(base + s, g_sec_buf) != 0) {
+            fat_free_chain(c);
+            return 0u;
+        }
+    }
+    if (fat_set(last_clus, c) != 0 || fat_flush() != 0) {
+        fat_free_chain(c);
+        return 0u;
+    }
+    return c;
+}
+
+static int sd_write_file_in_dir(uint32_t dir_clus, const char name11[11], const void* src, uint32_t size) {
+    if (!g_sd.ready || dir_clus < 2u) { g_sd_last_stage = 10u; g_sd_last_err = -1; return -1; }
     uint32_t dlba = 0u, doff = 0u, old_clus = 0u, old_size = 0u;
-    uint32_t flba = 0u, foff = 0u;
-    int exists = (find_root_entry(name11, &dlba, &doff, &old_clus, &old_size, &flba, &foff) == 0);
+    uint32_t flba = 0u, foff = 0u, last_clus = dir_clus;
+    int exists = (find_entry_in_dir(dir_clus, name11, 0, &dlba, &doff, &old_clus, &old_size, &flba, &foff, &last_clus) == 0);
     if (!exists) {
-        if (flba == 0u) { g_sd_last_stage = 11u; g_sd_last_err = -2; return -2; } /* Root directory full */
+        if (flba == 0u) {
+            uint32_t ext_c = sd_extend_dir_cluster(last_clus);
+            if (ext_c < 2u) { g_sd_last_stage = 11u; g_sd_last_err = -2; return -2; }
+            flba = clus_to_lba(ext_c);
+            foff = 0u;
+        }
         dlba = flba;
         doff = foff;
     }
@@ -612,8 +659,9 @@ int elz_sd_write_file(const char name11[11], const void* src, uint32_t size) {
         uint32_t base = clus_to_lba(c);
         for (uint32_t s = 0; s < g_sd.sec_per_clus; s++) {
             uint32_t n = (rem > 512u) ? 512u : rem;
-            for (uint32_t i = 0; i < n; i++) g_sec_buf[i] = *inp++;
-            for (uint32_t i = n; i < 512u; i++) g_sec_buf[i] = 0u;
+            memcpy(g_sec_buf, inp, n);
+            inp += n;
+            if (n < 512u) memset(g_sec_buf + n, 0, 512u - n);
             if (sd_write_sec(base + s, g_sec_buf) != 0) {
                 fat_free_chain(first_clus);
                 return -4;
@@ -624,7 +672,7 @@ int elz_sd_write_file(const char name11[11], const void* src, uint32_t size) {
     }
     if (fat_flush() != 0) { g_sd_last_stage = 14u; g_sd_last_err = -5; return -5; }
 
-    /* Atomically update root directory entry */
+    /* Atomically update directory entry */
     if (sd_read_sec(dlba, g_sec_buf) != 0) { g_sd_last_stage = 15u; g_sd_last_err = -6; return -6; }
     uint8_t* de = g_sec_buf + doff;
     for (int i = 0; i < 32; i++) de[i] = 0u;
@@ -642,6 +690,10 @@ int elz_sd_write_file(const char name11[11], const void* src, uint32_t size) {
     g_sd_last_err = 0;
     g_sd_last_stage = 0u;
     return 0;
+}
+
+int elz_sd_write_file(const char name11[11], const void* src, uint32_t size) {
+    return sd_write_file_in_dir(g_sd.root_clus, name11, src, size);
 }
 
 void elz_sd_get_diag(int32_t* out_err, uint32_t* out_stage, uint32_t* out_st0) {
@@ -674,12 +726,19 @@ static int sd_read_file_range(uint32_t start_clus, uint32_t file_size,
         uint32_t boff = in_clus & 511u;
         in_clus = 0u;
         for (; s < g_sd.sec_per_clus && rem > 0u; s++) {
-            if (sd_read_sec(base + s, g_sec_buf) != 0) return -4;
-            uint32_t avail = 512u - boff;
-            uint32_t n = (rem < avail) ? rem : avail;
-            for (uint32_t i = 0u; i < n; i++) *outp++ = g_sec_buf[boff + i];
-            rem -= n;
-            boff = 0u;
+            if (boff == 0u && rem >= 512u && (((uintptr_t)outp & 3u) == 0u)) {
+                if (sd_read_sec(base + s, outp) != 0) return -4;
+                outp += 512u;
+                rem  -= 512u;
+            } else {
+                if (sd_read_sec(base + s, g_sec_buf) != 0) return -4;
+                uint32_t avail = 512u - boff;
+                uint32_t n = (rem < avail) ? rem : avail;
+                memcpy(outp, g_sec_buf + boff, n);
+                outp += n;
+                rem  -= n;
+                boff = 0u;
+            }
         }
         if (rem > 0u) clus = fat_get(clus);
     }
@@ -767,18 +826,16 @@ int elz_sd_load_stock_wt_pwdd(void* dst, uint32_t max_bytes, uint32_t* out_size)
     return -4;
 }
 
-/* Cached location of `ELZ_1 play Contents.bin` (`WTLS`, 24 x 256 x 2048 f32) found in SD root */
+/* Cached location of `ELZ_1 play Contents.bin` or `/ELZ_1 play/WaveTableData/PresetWaveTable.bin` */
 static uint32_t g_contents_clus = 0u;
 static uint32_t g_contents_size = 0u;
 static uint8_t  g_wtls_hdr_buf[2560] __attribute__((aligned(8)));
 static float    g_wt_fbuf[64 * 128]  __attribute__((aligned(8)));
 
-int elz_sd_find_contents_wt24(uint32_t* out_file_size) {
-    g_contents_clus = 0u;
-    g_contents_size = 0u;
-    if (!g_sd.ready) return -1;
+static int collect_wt_root_dirs(uint32_t* out_dirs, uint32_t* out_seeds, int max_dirs);
 
-    uint32_t clus = g_sd.root_clus;
+static int find_wt24_in_dir(uint32_t dir_clus, uint32_t* out_file_size) {
+    uint32_t clus = dir_clus;
     for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
         uint32_t base = clus_to_lba(clus);
         for (uint32_t s = 0u; s < g_sd.sec_per_clus; s++) {
@@ -810,6 +867,24 @@ int elz_sd_find_contents_wt24(uint32_t* out_file_size) {
             }
         }
         clus = fat_get(clus);
+    }
+    return -4;
+}
+
+int elz_sd_find_contents_wt24(uint32_t* out_file_size) {
+    g_contents_clus = 0u;
+    g_contents_size = 0u;
+    if (!g_sd.ready) return -1;
+
+    /* 1. Check SD root first (`ELZ_1 play Contents.bin` or `PresetWaveTable.bin`) */
+    if (find_wt24_in_dir(g_sd.root_clus, out_file_size) == 0) return 0;
+
+    /* 2. Check stock ELZ_1 play library folders (`/ELZ_1 play/WaveTableData/`, `/WaveTableData/`, etc.) */
+    uint32_t wt_dirs[8];
+    uint32_t wt_seeds[8];
+    int n_dirs = collect_wt_root_dirs(wt_dirs, wt_seeds, 8);
+    for (int d = 0; d < n_dirs; d++) {
+        if (find_wt24_in_dir(wt_dirs[d], out_file_size) == 0) return 0;
     }
     return -4;
 }
@@ -1068,6 +1143,102 @@ static int is_wt_root_folder_name(const char* nm) {
            str_eq_ci_c(nm, "WT");
 }
 
+static int is_elz_library_root_name(const char* nm) {
+    return str_eq_ci_c(nm, "ELZ_1 PLAY") ||
+           str_eq_ci_c(nm, "ELZ_1_PLAY") ||
+           str_eq_ci_c(nm, "ELZ1 PLAY") ||
+           str_eq_ci_c(nm, "ELZ1_PLAY") ||
+           str_eq_ci_c(nm, "ELZ1PLAY");
+}
+
+/* Collect all candidate wavetable library directories (root /WaveTableData, /WAVETABLES, /WT
+ * AND stock ELZ_1 play library /ELZ_1 play/WaveTableData/!) without overlapping g_dir_scan_buf. */
+static int collect_wt_root_dirs(uint32_t* out_dirs, uint32_t* out_seeds, int max_dirs) {
+    int wt_dir_cnt = 0;
+    uint32_t elz_roots[2];
+    uint32_t elz_seeds[2];
+    int elz_root_cnt = 0;
+
+    fat_lfn_state_t lfn;
+    memset(&lfn, 0, sizeof(lfn));
+    char short_buf[16];
+
+    uint32_t clus = g_sd.root_clus;
+    for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        uint32_t base = clus_to_lba(clus);
+        int done_root = 0;
+        for (uint32_t s = 0u; s < g_sd.sec_per_clus && !done_root; s++) {
+            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return wt_dir_cnt;
+            for (uint32_t off = 0u; off < 512u; off += 32u) {
+                const uint8_t* de = g_dir_scan_buf + off;
+                uint8_t first = de[0];
+                if (first == 0x00u) { done_root = 1; break; }
+                if (first == 0xE5u) { lfn.valid = 0u; continue; }
+                uint8_t attr = de[11];
+                if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
+
+                const char* nm = lfn_resolve_name(&lfn, de, short_buf);
+                if ((attr & 0x10u) == 0u || (attr & 0x0Eu) != 0u) continue;
+                uint32_t dc = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
+                if (dc < 2u) continue;
+
+                if (is_wt_root_folder_name(nm) && wt_dir_cnt < max_dirs) {
+                    uint32_t seed = fnv1a_update_ci(2166136261u, nm);
+                    seed = fnv1a_update_ci(seed, "/");
+                    out_dirs[wt_dir_cnt]  = dc;
+                    out_seeds[wt_dir_cnt] = seed;
+                    wt_dir_cnt++;
+                } else if (is_elz_library_root_name(nm) && elz_root_cnt < 2) {
+                    uint32_t seed = fnv1a_update_ci(2166136261u, nm);
+                    seed = fnv1a_update_ci(seed, "/");
+                    elz_roots[elz_root_cnt] = dc;
+                    elz_seeds[elz_root_cnt] = seed;
+                    elz_root_cnt++;
+                }
+            }
+        }
+        if (done_root) break;
+        clus = fat_get(clus);
+    }
+
+    /* Check inside stock `/ELZ_1 play/` for `WaveTableData` / `WAVETABLES` / `WT` */
+    for (int er = 0; er < elz_root_cnt && wt_dir_cnt < max_dirs; er++) {
+        memset(&lfn, 0, sizeof(lfn));
+        clus = elz_roots[er];
+        for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+            uint32_t base = clus_to_lba(clus);
+            int done = 0;
+            for (uint32_t s = 0u; s < g_sd.sec_per_clus && !done; s++) {
+                if (sd_read_sec(base + s, g_dir_scan_buf) != 0) break;
+                for (uint32_t off = 0u; off < 512u; off += 32u) {
+                    const uint8_t* de = g_dir_scan_buf + off;
+                    uint8_t first = de[0];
+                    if (first == 0x00u) { done = 1; break; }
+                    if (first == 0xE5u) { lfn.valid = 0u; continue; }
+                    uint8_t attr = de[11];
+                    if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
+
+                    const char* nm = lfn_resolve_name(&lfn, de, short_buf);
+                    if ((attr & 0x10u) == 0u || (attr & 0x0Eu) != 0u) continue;
+                    if (is_wt_root_folder_name(nm) && wt_dir_cnt < max_dirs) {
+                        uint32_t dc = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
+                        if (dc >= 2u) {
+                            uint32_t seed = fnv1a_update_ci(elz_seeds[er], nm);
+                            seed = fnv1a_update_ci(seed, "/");
+                            out_dirs[wt_dir_cnt]  = dc;
+                            out_seeds[wt_dir_cnt] = seed;
+                            wt_dir_cnt++;
+                        }
+                    }
+                }
+            }
+            if (done) break;
+            clus = fat_get(clus);
+        }
+    }
+    return wt_dir_cnt;
+}
+
 static void scan_wt_dir_wavs(uint32_t dir_clus, uint32_t path_hash_seed,
                              elz_sd_wt_entry_t* out_entries, int max_entries, int* io_count,
                              uint32_t* out_sub_clus, uint32_t* out_sub_hash, int max_subs, int* io_sub_cnt) {
@@ -1095,7 +1266,7 @@ static void scan_wt_dir_wavs(uint32_t dir_clus, uint32_t path_hash_seed,
 
                 uint32_t fclus = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
                 if (attr & 0x10u) {
-                    /* Subdirectory: record for pass-2 scan (1 level deep, e.g. WaveTableData/Analog/) */
+                    /* Subdirectory: queue for next-depth scan (up to 2 subfolder levels deep!) */
                     if (out_sub_clus && io_sub_cnt && *io_sub_cnt < max_subs && fclus >= 2u) {
                         uint32_t sh = fnv1a_update_ci(path_hash_seed, nm);
                         sh = fnv1a_update_ci(sh, "/");
@@ -1124,66 +1295,37 @@ static void scan_wt_dir_wavs(uint32_t dir_clus, uint32_t path_hash_seed,
     }
 }
 
+/* Static subdir BFS queues (in .far DDR2, zero C6748 stack bloat!) */
+static uint32_t g_wt_sub1_clus[64];
+static uint32_t g_wt_sub1_hash[64];
+static uint32_t g_wt_sub2_clus[96];
+static uint32_t g_wt_sub2_hash[96];
+
 int elz_sd_list_user_wt_wavs(elz_sd_wt_entry_t* out_entries, int max_entries,
                              int* out_count, uint32_t* out_sig_hash) {
     if (out_count)    *out_count    = 0;
     if (out_sig_hash) *out_sig_hash = 0u;
     if (!g_sd.ready || !out_entries || max_entries <= 0) return -1;
 
-    /* Pass 1: Locate /WaveTableData/ (exact stock ELZ_1 play folder) + /WAVETABLES/ + /WT/ in root */
-    uint32_t wt_dirs[4];
-    uint32_t wt_seeds[4];
-    int wt_dir_cnt = 0;
-
-    fat_lfn_state_t lfn;
-    memset(&lfn, 0, sizeof(lfn));
-    char short_buf[16];
-
-    uint32_t clus = g_sd.root_clus;
-    for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
-        uint32_t base = clus_to_lba(clus);
-        int done_root = 0;
-        for (uint32_t s = 0u; s < g_sd.sec_per_clus && !done_root; s++) {
-            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return -2;
-            for (uint32_t off = 0u; off < 512u; off += 32u) {
-                const uint8_t* de = g_dir_scan_buf + off;
-                uint8_t first = de[0];
-                if (first == 0x00u) { done_root = 1; break; }
-                if (first == 0xE5u) { lfn.valid = 0u; continue; }
-                uint8_t attr = de[11];
-                if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
-
-                const char* nm = lfn_resolve_name(&lfn, de, short_buf);
-                if ((attr & 0x10u) == 0u || (attr & 0x0Eu) != 0u) continue;
-                if (is_wt_root_folder_name(nm) && wt_dir_cnt < 4) {
-                    uint32_t dc = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
-                    if (dc >= 2u) {
-                        uint32_t seed = fnv1a_update_ci(2166136261u, nm);
-                        seed = fnv1a_update_ci(seed, "/");
-                        wt_dirs[wt_dir_cnt]  = dc;
-                        wt_seeds[wt_dir_cnt] = seed;
-                        wt_dir_cnt++;
-                    }
-                }
-            }
-        }
-        if (done_root) break;
-        clus = fat_get(clus);
-    }
-
+    uint32_t wt_dirs[8];
+    uint32_t wt_seeds[8];
+    int wt_dir_cnt = collect_wt_root_dirs(wt_dirs, wt_seeds, 8);
     if (wt_dir_cnt == 0) return 0;
 
-    /* Pass 2: Scan each matching folder + 1 level of subfolders cleanly (zero buffer overlap!) */
+    /* Pass 2: Scan each matching library folder + up to 2 subfolder levels cleanly! */
     int cnt = 0;
-    uint32_t sub_clus[24];
-    uint32_t sub_hash[24];
-    int sub_cnt = 0;
+    int sub1_cnt = 0;
+    int sub2_cnt = 0;
     for (int d = 0; d < wt_dir_cnt && cnt < max_entries; d++) {
         scan_wt_dir_wavs(wt_dirs[d], wt_seeds[d], out_entries, max_entries, &cnt,
-                         sub_clus, sub_hash, 24, &sub_cnt);
+                         g_wt_sub1_clus, g_wt_sub1_hash, 64, &sub1_cnt);
     }
-    for (int sb = 0; sb < sub_cnt && cnt < max_entries; sb++) {
-        scan_wt_dir_wavs(sub_clus[sb], sub_hash[sb], out_entries, max_entries, &cnt,
+    for (int sb = 0; sb < sub1_cnt && cnt < max_entries; sb++) {
+        scan_wt_dir_wavs(g_wt_sub1_clus[sb], g_wt_sub1_hash[sb], out_entries, max_entries, &cnt,
+                         g_wt_sub2_clus, g_wt_sub2_hash, 96, &sub2_cnt);
+    }
+    for (int sb = 0; sb < sub2_cnt && cnt < max_entries; sb++) {
+        scan_wt_dir_wavs(g_wt_sub2_clus[sb], g_wt_sub2_hash[sb], out_entries, max_entries, &cnt,
                          0, 0, 0, 0);
     }
 
@@ -1216,6 +1358,332 @@ int elz_sd_read_user_wt_wav(const elz_sd_wt_entry_t* entry, void* dst, uint32_t 
     if (sd_read_file_range(entry->dir_handle, entry->file_size, 0u, dst, entry->file_size) != 0) return -3;
     if (out_size) *out_size = entry->file_size;
     return 0;
+}
+
+/* ==================== VELOCITY-LAYERED SD / SFZ MULTISAMPLER SCANNER ==================== */
+
+static int ends_with_sfz_ci_c(const char* s) {
+    int n = 0;
+    while (s[n]) n++;
+    if (n < 5) return 0;
+    return (s[n - 4] == '.') &&
+           (s[n - 3] == 's' || s[n - 3] == 'S') &&
+           (s[n - 2] == 'f' || s[n - 2] == 'F') &&
+           (s[n - 1] == 'z' || s[n - 1] == 'Z');
+}
+
+static int is_ms_root_folder_name(const char* nm) {
+    return str_eq_ci_c(nm, "MULTISAMPLES") ||
+           str_eq_ci_c(nm, "MULTISAMPLE") ||
+           str_eq_ci_c(nm, "MS");
+}
+
+int elz_sd_list_multisample_insts(elz_sd_ms_inst_t* out_insts, int max_insts, int* out_count) {
+    if (out_count) *out_count = 0;
+    if (!g_sd.ready || !out_insts || max_insts <= 0) return -1;
+
+    uint32_t ms_roots[3];
+    int ms_root_cnt = 0;
+
+    fat_lfn_state_t lfn;
+    memset(&lfn, 0, sizeof(lfn));
+    char short_buf[16];
+
+    /* Pass 1: Find /MultiSamples/ (or /MULTISAMPLE/ or /MS/) in SD root */
+    uint32_t clus = g_sd.root_clus;
+    for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        uint32_t base = clus_to_lba(clus);
+        int done = 0;
+        for (uint32_t s = 0u; s < g_sd.sec_per_clus && !done; s++) {
+            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return -2;
+            for (uint32_t off = 0u; off < 512u; off += 32u) {
+                const uint8_t* de = g_dir_scan_buf + off;
+                uint8_t first = de[0];
+                if (first == 0x00u) { done = 1; break; }
+                if (first == 0xE5u) { lfn.valid = 0u; continue; }
+                uint8_t attr = de[11];
+                if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
+                const char* nm = lfn_resolve_name(&lfn, de, short_buf);
+                if ((attr & 0x10u) == 0u || (attr & 0x0Eu) != 0u) continue;
+                if (is_ms_root_folder_name(nm) && ms_root_cnt < 3) {
+                    uint32_t dc = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
+                    if (dc >= 2u) ms_roots[ms_root_cnt++] = dc;
+                }
+            }
+        }
+        if (done) break;
+        clus = fat_get(clus);
+    }
+
+    if (ms_root_cnt == 0) return 0;
+
+    /* Pass 2: List instrument subfolders inside /MultiSamples/ */
+    int cnt = 0;
+    for (int r = 0; r < ms_root_cnt && cnt < max_insts; r++) {
+        memset(&lfn, 0, sizeof(lfn));
+        clus = ms_roots[r];
+        for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+            uint32_t base = clus_to_lba(clus);
+            int done = 0;
+            for (uint32_t s = 0u; s < g_sd.sec_per_clus && !done; s++) {
+                if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return -3;
+                for (uint32_t off = 0u; off < 512u; off += 32u) {
+                    const uint8_t* de = g_dir_scan_buf + off;
+                    uint8_t first = de[0];
+                    if (first == 0x00u) { done = 1; break; }
+                    if (first == 0xE5u) { lfn.valid = 0u; continue; }
+                    uint8_t attr = de[11];
+                    if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
+                    const char* nm = lfn_resolve_name(&lfn, de, short_buf);
+                    if ((attr & 0x10u) == 0u || (attr & 0x0Eu) != 0u) continue;
+                    if (nm[0] == '.' || nm[0] == '\0') continue;
+                    uint32_t dc = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
+                    if (dc >= 2u && cnt < max_insts) {
+                        clean_wt_name_c(out_insts[cnt].name, (const uint8_t*)nm, 139u);
+                        if (!out_insts[cnt].name[0]) { out_insts[cnt].name[0] = 'M'; out_insts[cnt].name[1] = 'S'; out_insts[cnt].name[2] = '\0'; }
+                        out_insts[cnt].dir_handle = dc;
+                        cnt++;
+                    }
+                }
+            }
+            if (done) break;
+            clus = fat_get(clus);
+        }
+    }
+
+    /* Deterministic alphabetical sort */
+    for (int i = 1; i < cnt; i++) {
+        elz_sd_ms_inst_t key = out_insts[i];
+        int j = i - 1;
+        while (j >= 0 && strcmp(out_insts[j].name, key.name) > 0) {
+            out_insts[j + 1] = out_insts[j];
+            j--;
+        }
+        out_insts[j + 1] = key;
+    }
+    if (out_count) *out_count = cnt;
+    return 0;
+}
+
+static void scan_ms_folder_files(uint32_t dir_clus, elz_sd_ms_file_t* out_files, int max_files,
+                                 int* io_cnt, uint32_t* out_sub_clus, int max_subs, int* io_sub_cnt) {
+    fat_lfn_state_t lfn;
+    memset(&lfn, 0, sizeof(lfn));
+    char short_buf[16];
+
+    uint32_t clus = dir_clus;
+    for (int hop = 0; hop < 64 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        uint32_t base = clus_to_lba(clus);
+        for (uint32_t s = 0u; s < g_sd.sec_per_clus; s++) {
+            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return;
+            for (uint32_t off = 0u; off < 512u; off += 32u) {
+                const uint8_t* de = g_dir_scan_buf + off;
+                uint8_t first = de[0];
+                if (first == 0x00u) return;
+                if (first == 0xE5u) { lfn.valid = 0u; continue; }
+                uint8_t attr = de[11];
+                if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
+                const char* nm = lfn_resolve_name(&lfn, de, short_buf);
+                if (attr & 0x0Eu) continue;
+                if (nm[0] == '.' || nm[0] == '\0') continue;
+
+                uint32_t fc = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
+                if (attr & 0x10u) {
+                    if (out_sub_clus && io_sub_cnt && *io_sub_cnt < max_subs && fc >= 2u) {
+                        out_sub_clus[(*io_sub_cnt)++] = fc;
+                    }
+                    continue;
+                }
+
+                uint32_t fsz = rd32(de + 28u);
+                int is_sfz = ends_with_sfz_ci_c(nm);
+                int is_wav = ends_with_wav_ci_c(nm);
+                if (!is_sfz && !is_wav) continue;
+                if (fc < 2u || fsz < 16u || fsz > 7340032u) continue;
+                if (*io_cnt >= max_files) continue;
+
+                elz_sd_ms_file_t* mf = &out_files[*io_cnt];
+                int pi = 0;
+                while (nm[pi] && pi < 63) { mf->filename[pi] = nm[pi]; pi++; }
+                mf->filename[pi] = '\0';
+                mf->file_size   = fsz;
+                mf->file_handle = fc;
+                mf->is_sfz      = (uint8_t)(is_sfz ? 1u : 0u);
+                (*io_cnt)++;
+            }
+        }
+        clus = fat_get(clus);
+    }
+}
+
+int elz_sd_list_multisample_files(const elz_sd_ms_inst_t* inst, elz_sd_ms_file_t* out_files,
+                                  int max_files, int* out_count) {
+    if (out_count) *out_count = 0;
+    if (!g_sd.ready || !inst || !out_files || max_files <= 0 || inst->dir_handle < 2u) return -1;
+    int cnt = 0;
+    uint32_t subs[8];
+    int sub_cnt = 0;
+    scan_ms_folder_files(inst->dir_handle, out_files, max_files, &cnt, subs, 8, &sub_cnt);
+    /* Also scan 1-level subfolders (e.g. standard SFZ `Samples/` subfolder!) */
+    for (int s = 0; s < sub_cnt && cnt < max_files; s++) {
+        scan_ms_folder_files(subs[s], out_files, max_files, &cnt, 0, 0, 0);
+    }
+    if (out_count) *out_count = cnt;
+    return 0;
+}
+
+int elz_sd_read_multisample_file(const elz_sd_ms_file_t* file, void* dst, uint32_t max_bytes, uint32_t* out_size) {
+    if (!g_sd.ready || !file || !dst || file->file_handle < 2u) return -1;
+    if (file->file_size < 16u || file->file_size > max_bytes) return -2;
+    if (sd_read_file_range(file->file_handle, file->file_size, 0u, dst, file->file_size) != 0) return -3;
+    if (out_size) *out_size = file->file_size;
+    return 0;
+}
+
+static void make_83_dir_name_c(const char* src, char out11[11]) {
+    for (int i = 0; i < 11; i++) out11[i] = ' ';
+    int o = 0;
+    for (int i = 0; src && src[i] && o < 8; i++) {
+        char c = src[i];
+        if (c >= 'a' && c <= 'z') c = (char)(c - ('a' - 'A'));
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+            out11[o++] = c;
+        } else if (c == ' ') {
+            out11[o++] = '_';
+        }
+    }
+    if (o == 0) { out11[0] = 'M'; out11[1] = 'L'; out11[2] = 'T'; }
+}
+
+static void make_83_file_name_c(const char* src, char out11[11]) {
+    for (int i = 0; i < 11; i++) out11[i] = ' ';
+    if (!src) return;
+    int dot = -1, len = 0;
+    while (src[len]) { if (src[len] == '.') dot = len; len++; }
+    int base_end = (dot >= 0) ? dot : len;
+    int o = 0;
+    for (int i = 0; i < base_end && o < 8; i++) {
+        char c = src[i];
+        if (c >= 'a' && c <= 'z') c = (char)(c - ('a' - 'A'));
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') out11[o++] = c;
+    }
+    if (dot >= 0) {
+        int eo = 8;
+        for (int i = dot + 1; i < len && eo < 11; i++) {
+            char c = src[i];
+            if (c >= 'a' && c <= 'z') c = (char)(c - ('a' - 'A'));
+            if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) out11[eo++] = c;
+        }
+    }
+}
+
+static uint32_t sd_find_subdir_lfn_ci(uint32_t parent_clus, const char* target_name, int match_ms_root) {
+    fat_lfn_state_t lfn;
+    memset(&lfn, 0, sizeof(lfn));
+    char short_buf[16];
+    uint32_t clus = parent_clus;
+    for (int hop = 0; hop < 32 && clus >= 2u && clus < 0x0FFFFFF8u; hop++) {
+        uint32_t base = clus_to_lba(clus);
+        for (uint32_t s = 0u; s < g_sd.sec_per_clus; s++) {
+            if (sd_read_sec(base + s, g_dir_scan_buf) != 0) return 0u;
+            for (uint32_t off = 0u; off < 512u; off += 32u) {
+                const uint8_t* de = g_dir_scan_buf + off;
+                uint8_t first = de[0];
+                if (first == 0x00u) return 0u;
+                if (first == 0xE5u) { lfn.valid = 0u; continue; }
+                uint8_t attr = de[11];
+                if (attr == 0x0Fu) { lfn_feed_entry(&lfn, de); continue; }
+                const char* nm = lfn_resolve_name(&lfn, de, short_buf);
+                if ((attr & 0x10u) == 0u || (attr & 0x0Eu) != 0u) continue;
+                int matched = match_ms_root ? is_ms_root_folder_name(nm) : str_eq_ci_c(nm, target_name);
+                if (matched) {
+                    uint32_t dc = ((uint32_t)rd16(de + 20u) << 16) | (uint32_t)rd16(de + 26u);
+                    if (dc >= 2u) return dc;
+                }
+            }
+        }
+        clus = fat_get(clus);
+    }
+    return 0u;
+}
+
+static uint32_t sd_ensure_subdir_in_dir(uint32_t parent_clus, const char* lfn_name, const char name11[11]) {
+    uint32_t existing = sd_find_subdir_lfn_ci(parent_clus, lfn_name, 0);
+    if (existing >= 2u) return existing;
+
+    uint32_t dlba = 0u, doff = 0u, dclus = 0u, dsize = 0u;
+    uint32_t flba = 0u, foff = 0u, last_clus = parent_clus;
+    if (find_entry_in_dir(parent_clus, name11, 1, &dlba, &doff, &dclus, &dsize, &flba, &foff, &last_clus) == 0 && dclus >= 2u) {
+        return dclus;
+    }
+    if (flba == 0u) {
+        uint32_t ext_c = sd_extend_dir_cluster(last_clus);
+        if (ext_c < 2u) return 0u;
+        flba = clus_to_lba(ext_c);
+        foff = 0u;
+    }
+
+    /* Allocate and format new subdirectory cluster with valid '.' and '..' entries */
+    uint32_t new_c = fat_alloc_cluster(g_alloc_hint);
+    if (new_c < 2u) return 0u;
+    uint32_t base = clus_to_lba(new_c);
+    for (uint32_t s = 0u; s < g_sd.sec_per_clus; s++) {
+        memset(g_sec_buf, 0, 512u);
+        if (s == 0u) {
+            /* '.' entry */
+            memset(g_sec_buf, ' ', 11u);
+            g_sec_buf[0]  = '.';
+            g_sec_buf[11] = 0x10u;
+            wr16(g_sec_buf + 20, (uint16_t)(new_c >> 16));
+            wr16(g_sec_buf + 26, (uint16_t)(new_c & 0xFFFFu));
+            /* '..' entry (FAT32 spec: 0 when parent is root directory!) */
+            uint32_t p_ref = (parent_clus == g_sd.root_clus) ? 0u : parent_clus;
+            memset(g_sec_buf + 32, ' ', 11u);
+            g_sec_buf[32] = '.'; g_sec_buf[33] = '.';
+            g_sec_buf[43] = 0x10u;
+            wr16(g_sec_buf + 52, (uint16_t)(p_ref >> 16));
+            wr16(g_sec_buf + 58, (uint16_t)(p_ref & 0xFFFFu));
+        }
+        if (sd_write_sec(base + s, g_sec_buf) != 0) {
+            fat_free_chain(new_c);
+            return 0u;
+        }
+    }
+    if (fat_flush() != 0) { fat_free_chain(new_c); return 0u; }
+
+    /* Atomically add directory entry in parent_clus */
+    if (sd_read_sec(flba, g_sec_buf) != 0) { fat_free_chain(new_c); return 0u; }
+    uint8_t* de = g_sec_buf + foff;
+    memset(de, 0, 32u);
+    for (int i = 0; i < 11; i++) de[i] = (uint8_t)name11[i];
+    de[11] = 0x10u; /* Subdirectory attribute */
+    wr16(de + 20, (uint16_t)(new_c >> 16));
+    wr16(de + 26, (uint16_t)(new_c & 0xFFFFu));
+    if (sd_write_sec(flba, g_sec_buf) != 0) { fat_free_chain(new_c); return 0u; }
+    return new_c;
+}
+
+int elz_sd_save_multisample_file(const char* inst_name, const char* filename,
+                                 const void* src, uint32_t size) {
+    if (!g_sd.ready || !inst_name || !filename || !src) return -1;
+
+    /* 1. Reuse existing /MultiSamples/, /MULTISAMPLE/, or /MS/ root folder, else create /MS/ */
+    uint32_t ms_root = sd_find_subdir_lfn_ci(g_sd.root_clus, 0, 1);
+    if (ms_root < 2u) {
+        ms_root = sd_ensure_subdir_in_dir(g_sd.root_clus, "MS", "MS         ");
+        if (ms_root < 2u) return -2;
+    }
+
+    /* 2. Ensure clean 8.3 instrument folder inside ms_root */
+    char inst11[11];
+    make_83_dir_name_c(inst_name, inst11);
+    uint32_t inst_clus = sd_ensure_subdir_in_dir(ms_root, inst_name, inst11);
+    if (inst_clus < 2u) return -3;
+
+    /* 3. Write clean 8.3 file (e.g. INSTR.SFZ, Z01.WAV) inside inst_clus */
+    char file11[11];
+    make_83_file_name_c(filename, file11);
+    return sd_write_file_in_dir(inst_clus, file11, src, size);
 }
 
 void elz_hw_set_aux_gain(float gain01) {

@@ -38,6 +38,8 @@ extern "C" {
 using namespace elz;
 
 /* Dedicated upper-64 MiB DDR2 Audio Banks (zero heap fragmentation!) */
+static int16_t* const DDR2_MULTI_POOL     = (int16_t*)0xC3000000u;
+static constexpr uint32_t DDR2_MULTI_CAP  = 8000000u;  /* 16 MiB = ~166 sec @ 48 kHz (MAR195 cached!) */
 static int16_t* const DDR2_TAPE_POOL      = (int16_t*)0xC4000000u;
 static constexpr uint32_t DDR2_TAPE_CAP   = 30000000u; /* 60 MiB = ~10.4 min @ 48 kHz */
 static int16_t* const DDR2_SAMPLE_POOL    = (int16_t*)0xC7C00000u;
@@ -476,13 +478,20 @@ static void append_str(char* dst, int cap, const char* src) {
     dst[l] = '\0';
 }
 
+static void boot_splash(const char* stage, const char* detail, int pct) {
+    ui::Canvas sc(g_fb);
+    ui::render_boot_splash(sc, stage, detail, pct);
+    lcd_flush_fast();
+}
+
+static void boot_stage_progress(const char* stage, int pct) {
+    boot_splash(stage, nullptr, pct);
+}
+
 static void boot_wt_progress(int done, int total) {
     if (total <= 0) total = 24;
     if (done < 0) done = 0;
     if (done > total) done = total;
-    ui::Canvas sc(g_fb);
-    sc.clear(col::BG);
-    sc.text_center(120, 128, "WAVETABLES", col::TEXT, 1);
 
     char sub[24];
     char n1[8], n2[8];
@@ -493,19 +502,17 @@ static void boot_wt_progress(int done, int total) {
     append_str(sub, sizeof(sub), n1);
     append_str(sub, sizeof(sub), "/");
     append_str(sub, sizeof(sub), n2);
-    sc.text_center(120, 146, sub, col::DIM, 1);
-
-    const int bx = 44, by = 166, bw = 152, bh = 6;
-    sc.stroke_rect(bx, by, bw, bh, col::GRID);
-    int fw = (bw - 2) * done / total;
-    if (fw > 0) sc.fill_rect(bx + 1, by + 1, fw, bh - 2, col::ENC_BLUE);
-    lcd_flush_fast();
+    int pct = 44 + (done * 28) / total;
+    boot_splash("WAVETABLES", sub, pct);
 }
 
 int main(void) {
     /* 0. Start 456 MHz cycle counter & cleanly invalidate L1D/L1P + enable DDR2 cache BEFORE interrupts! */
     TSCL = 0u;
     init_ddr2_cache_safely();
+
+    /* Immediately display EP1 OS boot splash (<20 ms from flash handoff — zero dead black screen!) */
+    boot_splash("STARTING", nullptr, 10);
 
     /* 1. Hardware Input, RGB LED Matrix & Battery/Power Sensor Init */
     inputs_init_all();
@@ -514,11 +521,13 @@ int main(void) {
 
     /* 2. Construct & Initialize GrooveboxApp + Load saved state from SD BEFORE starting audio! */
     ui::Canvas::init_retro_backdrop();
+    boot_splash("AUDIO ENGINE", nullptr, 22);
     memset(g_app_storage, 0, sizeof(g_app_storage));
     GrooveboxApp* app = new (g_app_storage) GrooveboxApp();
-    app->init(DDR2_TAPE_POOL, DDR2_TAPE_CAP, DDR2_SAMPLE_POOL, DDR2_SAMPLE_CAP);
+    app->init(DDR2_TAPE_POOL, DDR2_TAPE_CAP, DDR2_SAMPLE_POOL, DDR2_SAMPLE_CAP, DDR2_MULTI_POOL, DDR2_MULTI_CAP);
     power_telemetry_update(*app, true);
-    (void)app->mount_and_load_sd(boot_wt_progress);
+    boot_splash("SD CARD", nullptr, 35);
+    (void)app->mount_and_load_sd(boot_wt_progress, boot_stage_progress);
     g_app = app;
 
     /* Show initial pitch-black OP-1 screen immediately */

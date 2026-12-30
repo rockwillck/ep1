@@ -1,14 +1,15 @@
 #pragma once
 /*
- * Runtime Wavetable Bank (Up to 99 Tables x 64 Morph Frames x 128 Samples)
+ * Runtime Wavetable Bank (Up to 512 Tables x 64 Morph Frames x 128 Samples = 8 MiB in DDR2 .far)
  *
  * Clean-room open-source design (ZERO proprietary wavetable data embedded in binary!):
  *   - Default (no manufacturer files on SD): 16 original mathematically synthesized wavetables.
- *   - With `ELZ_1 play Contents.bin` on SD: Loads all 24 Sonicware wavetables (`TRI-PHASE` .. `RANDOM`),
- *     cached locally in `ELZWT24.BIN` on the user's SD card after first boot for <0.5s startups.
+ *   - With `ELZ_1 play Contents.bin` or `/ELZ_1 play/WaveTableData/PresetWaveTable.bin` on SD:
+ *     Loads all 24 Sonicware wavetables (`TRI-PHASE` .. `RANDOM`), cached locally in `ELZWT24.BIN`.
  *   - With `STOCK.BIN` (manufacturer `ELZ_1 play.bin`) on SD: Appends all 16 Waldorf PPG/Microwave
  *     wavetables (`RESONT 2` .. `ANOTHERWT`) directly from `pmtd -> PWDD` (<0.25s).
- *   - With `/WaveTableData/` `.wav` files on SD: Appends up to 59 Xfer Serum / WaveEdit wavetables
+ *   - With `/ELZ_1 play/WaveTableData/`, `/WaveTableData/`, `/WAVETABLES/`, or `/WT/` `.wav` files
+ *     (up to 2 subfolders deep): Appends up to 472 Xfer Serum / WaveEdit wavetables
  *     (32-bit float or 16/24/32-bit PCM, mono/stereo, `clm ` or 2048-sample frames), cached in `ELZWTU.BIN`!
  */
 
@@ -16,8 +17,8 @@
 
 namespace elz {
 
-static constexpr int WT_MAX_TABLES      = 99;
-static constexpr int WT_MAX_USER_TABLES = 59;
+static constexpr int WT_MAX_TABLES      = 512;
+static constexpr int WT_MAX_USER_TABLES = 472;
 static constexpr int WT_FALLBACK_TABLES = 16;
 static constexpr int WT_CONTENTS_TABLES = 24;
 static constexpr int WT_PWDD_TABLES     = 16;
@@ -49,6 +50,12 @@ public:
 
     /* Append decoded user Serum `.wav` tables AFTER stock/fallback tables (call after finish_oem_load()!) */
     static bool append_user_tables(int num_user, const char names[][16], const int16_t* pcm_nx64x128);
+
+    /* Zero-copy user WAV staging directly into DDR2 tables_[] (avoids duplicate 8 MiB scratch RAM!) */
+    static int16_t*       reserve_user_slot_pcm(int rel_idx);
+    static void           set_user_slot_name(int rel_idx, const char* name);
+    static void           commit_user_tables(int num_user);
+    static const int16_t* table_pcm(int table_idx);
 
     /* Runtime inspection */
     static int         num_tables()             { return count_; }

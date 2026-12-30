@@ -15,6 +15,8 @@ OUT_EXE = OUT_DIR / "elz_sim.exe"
 SRCS = [
     ROOT / "core" / "audio" / "dsp_math.cpp",
     ROOT / "core" / "audio" / "wavetable_bank.cpp",
+    ROOT / "core" / "audio" / "multisample_bank.cpp",
+    ROOT / "core" / "audio" / "macro_engine.cpp",
     ROOT / "core" / "audio" / "synth_engine.cpp",
     ROOT / "core" / "audio" / "fx_eq.cpp",
     ROOT / "core" / "audio" / "sequencer.cpp",

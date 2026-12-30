@@ -166,21 +166,19 @@ static void sim_clean_wt_name(char dst[16], const uint8_t* src, uint32_t max_in)
     dst[out] = '\0';
 }
 
-extern "C" int elz_sd_find_contents_wt24(uint32_t* out_file_size) {
-    g_sim_contents_path[0] = '\0';
-    g_sim_contents_size = 0u;
-    if (!g_sim_mounted) elz_sd_mount();
-
+static int sim_find_wt24_in_dir(const char* dir_path, uint32_t* out_file_size) {
+    char pat[360];
+    snprintf(pat, sizeof(pat), "%s/*", dir_path);
     WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA("build/desktop/sd_sim/*", &fd);
+    HANDLE h = FindFirstFileA(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return -1;
 
     int rc = -2;
     do {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         if (fd.nFileSizeHigh == 0 && fd.nFileSizeLow < 40000000u) continue;
-        char path[320];
-        snprintf(path, sizeof(path), "build/desktop/sd_sim/%s", fd.cFileName);
+        char path[360];
+        snprintf(path, sizeof(path), "%s/%s", dir_path, fd.cFileName);
         FILE* f = fopen(path, "rb");
         if (!f) continue;
         uint8_t hdr[64];
@@ -200,6 +198,24 @@ extern "C" int elz_sd_find_contents_wt24(uint32_t* out_file_size) {
 
     FindClose(h);
     return rc;
+}
+
+extern "C" int elz_sd_find_contents_wt24(uint32_t* out_file_size) {
+    g_sim_contents_path[0] = '\0';
+    g_sim_contents_size = 0u;
+    if (!g_sim_mounted) elz_sd_mount();
+
+    static const char* const SEARCH_DIRS[5] = {
+        "build/desktop/sd_sim",
+        "build/desktop/sd_sim/ELZ_1 play/WaveTableData",
+        "build/desktop/sd_sim/ELZ_1_play/WaveTableData",
+        "build/desktop/sd_sim/WaveTableData",
+        "build/desktop/sd_sim/WAVETABLES"
+    };
+    for (int i = 0; i < 5; i++) {
+        if (sim_find_wt24_in_dir(SEARCH_DIRS[i], out_file_size) == 0) return 0;
+    }
+    return -2;
 }
 
 extern "C" int elz_sd_stream_contents_wt24(char out_names[24][16], int16_t* out_pcm, elz_wt_progress_cb_t progress_cb) {
@@ -288,7 +304,7 @@ extern "C" int elz_sd_stream_contents_wt24(char out_names[24][16], int16_t* out_
 
 /* ==================== USER SERUM `.WAV` WAVETABLE SCANNER (sd_sim/WaveTableData/) ==================== */
 
-static char g_sim_user_wt_paths[64][384];
+static char g_sim_user_wt_paths[512][384];
 static int  g_sim_user_wt_path_cnt = 0;
 
 static uint32_t sim_fnv1a_ci(uint32_t h, const char* s) {
@@ -335,16 +351,16 @@ static void sim_scan_wt_dir(const char* dir_path, const char* rel_prefix, int de
         snprintf(full, sizeof(full), "%s/%s", dir_path, nm);
 
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            if (depth == 0) {
+            if (depth < 2) {
                 char sub_rel[256];
                 snprintf(sub_rel, sizeof(sub_rel), "%s%s/", rel_prefix, nm);
-                sim_scan_wt_dir(full, sub_rel, 1, out_entries, max_entries, io_cnt);
+                sim_scan_wt_dir(full, sub_rel, depth + 1, out_entries, max_entries, io_cnt);
             }
             continue;
         }
         if (fd.nFileSizeHigh != 0 || fd.nFileSizeLow < 64u || fd.nFileSizeLow > 7340032u) continue;
         if (!sim_ends_with_wav_ci(nm)) continue;
-        if (*io_cnt >= max_entries || g_sim_user_wt_path_cnt >= 64) continue;
+        if (*io_cnt >= max_entries || g_sim_user_wt_path_cnt >= 512) continue;
 
         int pidx = g_sim_user_wt_path_cnt++;
         snprintf(g_sim_user_wt_paths[pidx], sizeof(g_sim_user_wt_paths[pidx]), "%s", full);
@@ -371,13 +387,19 @@ extern "C" int elz_sd_list_user_wt_wavs(elz_sd_wt_entry_t* out_entries, int max_
 
     g_sim_user_wt_path_cnt = 0;
     int cnt = 0;
-    static const char* const FOLDERS[3] = {"WaveTableData", "WAVETABLES", "WT"};
-    for (int f = 0; f < 3 && cnt < max_entries; f++) {
+    static const char* const FOLDERS[5] = {
+        "ELZ_1 play/WaveTableData",
+        "ELZ_1_play/WaveTableData",
+        "WaveTableData",
+        "WAVETABLES",
+        "WT"
+    };
+    for (int f = 0; f < 5 && cnt < max_entries; f++) {
         char dpath[256];
         snprintf(dpath, sizeof(dpath), "build/desktop/sd_sim/%s", FOLDERS[f]);
         DWORD attr = GetFileAttributesA(dpath);
         if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
-            char pref[64];
+            char pref[96];
             snprintf(pref, sizeof(pref), "%s/", FOLDERS[f]);
             sim_scan_wt_dir(dpath, pref, 0, out_entries, max_entries, &cnt);
         }
@@ -415,6 +437,158 @@ extern "C" int elz_sd_read_user_wt_wav(const elz_sd_wt_entry_t* entry, void* dst
     if (rd != entry->file_size) return -4;
     if (out_size) *out_size = rd;
     return 0;
+}
+
+/* ==================== VELOCITY-LAYERED SD / SFZ MULTISAMPLER SCANNER (Win32) ==================== */
+
+static char g_sim_ms_inst_dirs[32][384];
+static int  g_sim_ms_inst_cnt = 0;
+static char g_sim_ms_file_paths[96][448];
+static int  g_sim_ms_file_cnt = 0;
+
+static bool sim_ends_with_sfz_ci(const char* s) {
+    size_t n = strlen(s);
+    if (n < 5) return false;
+    return (s[n - 4] == '.') &&
+           (s[n - 3] == 's' || s[n - 3] == 'S') &&
+           (s[n - 2] == 'f' || s[n - 2] == 'F') &&
+           (s[n - 1] == 'z' || s[n - 1] == 'Z');
+}
+
+extern "C" int elz_sd_list_multisample_insts(elz_sd_ms_inst_t* out_insts, int max_insts, int* out_count) {
+    if (out_count) *out_count = 0;
+    if (!out_insts || max_insts <= 0) return -1;
+    if (!g_sim_mounted) elz_sd_mount();
+
+    g_sim_ms_inst_cnt = 0;
+    int cnt = 0;
+    static const char* const ROOTS[3] = {"MultiSamples", "MULTISAMPLE", "MS"};
+    for (int r = 0; r < 3 && cnt < max_insts; r++) {
+        char pat[320];
+        snprintf(pat, sizeof(pat), "build/desktop/sd_sim/%s/*", ROOTS[r]);
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA(pat, &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            const char* nm = fd.cFileName;
+            if (nm[0] == '.' || nm[0] == '\0') continue;
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) continue;
+            if (fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) continue;
+            if (cnt >= max_insts || g_sim_ms_inst_cnt >= 32) break;
+
+            int idx = g_sim_ms_inst_cnt++;
+            snprintf(g_sim_ms_inst_dirs[idx], sizeof(g_sim_ms_inst_dirs[idx]),
+                     "build/desktop/sd_sim/%s/%s", ROOTS[r], nm);
+            sim_clean_wt_name(out_insts[cnt].name, (const uint8_t*)nm, (uint32_t)strlen(nm));
+            if (!out_insts[cnt].name[0]) { out_insts[cnt].name[0] = 'M'; out_insts[cnt].name[1] = 'S'; out_insts[cnt].name[2] = '\0'; }
+            out_insts[cnt].dir_handle = (uint32_t)idx;
+            cnt++;
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+
+    for (int i = 1; i < cnt; i++) {
+        elz_sd_ms_inst_t key = out_insts[i];
+        int j = i - 1;
+        while (j >= 0 && strcmp(out_insts[j].name, key.name) > 0) {
+            out_insts[j + 1] = out_insts[j];
+            j--;
+        }
+        out_insts[j + 1] = key;
+    }
+    if (out_count) *out_count = cnt;
+    return 0;
+}
+
+static void sim_scan_ms_files_dir(const char* dir_path, int depth,
+                                  elz_sd_ms_file_t* out_files, int max_files, int* io_cnt) {
+    char pat[448];
+    snprintf(pat, sizeof(pat), "%s/*", dir_path);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+
+    do {
+        const char* nm = fd.cFileName;
+        if (nm[0] == '.' || nm[0] == '\0') continue;
+        if (fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) continue;
+
+        char full[448];
+        snprintf(full, sizeof(full), "%s/%s", dir_path, nm);
+
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth == 0) sim_scan_ms_files_dir(full, 1, out_files, max_files, io_cnt);
+            continue;
+        }
+        bool is_sfz = sim_ends_with_sfz_ci(nm);
+        bool is_wav = sim_ends_with_wav_ci(nm);
+        if (!is_sfz && !is_wav) continue;
+        if (fd.nFileSizeHigh != 0 || fd.nFileSizeLow < 16u || fd.nFileSizeLow > 7340032u) continue;
+        if (*io_cnt >= max_files || g_sim_ms_file_cnt >= 96) continue;
+
+        int fidx = g_sim_ms_file_cnt++;
+        snprintf(g_sim_ms_file_paths[fidx], sizeof(g_sim_ms_file_paths[fidx]), "%s", full);
+        elz_sd_ms_file_t* mf = &out_files[*io_cnt];
+        snprintf(mf->filename, sizeof(mf->filename), "%s", nm);
+        mf->file_size   = fd.nFileSizeLow;
+        mf->file_handle = (uint32_t)fidx;
+        mf->is_sfz      = is_sfz ? 1u : 0u;
+        (*io_cnt)++;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+extern "C" int elz_sd_list_multisample_files(const elz_sd_ms_inst_t* inst, elz_sd_ms_file_t* out_files,
+                                             int max_files, int* out_count) {
+    if (out_count) *out_count = 0;
+    if (!inst || !out_files || max_files <= 0 || inst->dir_handle >= (uint32_t)g_sim_ms_inst_cnt) return -1;
+    g_sim_ms_file_cnt = 0;
+    int cnt = 0;
+    sim_scan_ms_files_dir(g_sim_ms_inst_dirs[inst->dir_handle], 0, out_files, max_files, &cnt);
+    if (out_count) *out_count = cnt;
+    return 0;
+}
+
+extern "C" int elz_sd_read_multisample_file(const elz_sd_ms_file_t* file, void* dst, uint32_t max_bytes, uint32_t* out_size) {
+    if (!file || !dst || file->file_handle >= (uint32_t)g_sim_ms_file_cnt) return -1;
+    if (file->file_size < 16u || file->file_size > max_bytes) return -2;
+    FILE* f = fopen(g_sim_ms_file_paths[file->file_handle], "rb");
+    if (!f) return -3;
+    uint32_t rd = (uint32_t)fread(dst, 1, file->file_size, f);
+    fclose(f);
+    if (rd != file->file_size) return -4;
+    if (out_size) *out_size = rd;
+    return 0;
+}
+
+extern "C" int elz_sd_save_multisample_file(const char* inst_name, const char* filename,
+                                            const void* src, uint32_t size) {
+    if (!inst_name || !filename || !src) return -1;
+    if (!g_sim_mounted) elz_sd_mount();
+
+    char clean_inst[16];
+    int o = 0;
+    for (int i = 0; inst_name[i] && o < 8; i++) {
+        char c = inst_name[i];
+        if (c >= 'a' && c <= 'z') c = (char)(c - ('a' - 'A'));
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') clean_inst[o++] = c;
+        else if (c == ' ') clean_inst[o++] = '_';
+    }
+    if (o == 0) { clean_inst[0] = 'M'; clean_inst[1] = 'L'; clean_inst[2] = 'T'; o = 3; }
+    clean_inst[o] = '\0';
+
+    _mkdir("build/desktop/sd_sim/MultiSamples");
+    char dir[256];
+    snprintf(dir, sizeof(dir), "build/desktop/sd_sim/MultiSamples/%s", clean_inst);
+    _mkdir(dir);
+
+    char full[384];
+    snprintf(full, sizeof(full), "%s/%s", dir, filename);
+    FILE* f = fopen(full, "wb");
+    if (!f) return -2;
+    uint32_t wr = (size > 0u) ? (uint32_t)fwrite(src, 1, size, f) : 0u;
+    fclose(f);
+    return (wr == size) ? 0 : -3;
 }
 
 extern "C" void elz_hw_set_aux_gain(float /*gain01*/) {

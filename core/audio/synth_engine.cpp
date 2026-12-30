@@ -111,6 +111,63 @@ void InstrumentPatch::init_wavetable_defaults() {
     master_gain     = 0.82f;
 }
 
+void InstrumentPatch::init_multisample_defaults() {
+    init_default();
+    engine               = ENGINE_MULTISAMPLE;
+    memset(&multi_p, 0, sizeof(multi_p));
+    multi_p.inst_idx     = 0u;    /* 01 VINTAGE EP (3 velocity layers!) */
+    multi_p.loop_mode    = 0u;    /* AUTO */
+    multi_p.vel_xfade    = 1u;    /* Silky velocity crossfade ON by default */
+    multi_p.octave       = 0;
+    multi_p.vel_bias     = 0.0f;
+    multi_p.start_offset = 0.0f;
+    multi_p.tune_semi    = 0.0f;
+    multi_p.drift_warmth = 0.24f;
+    filter.cutoff        = 0.86f;
+    filter.res           = 0.10f;
+    filter.drive         = 0.10f;
+    filter.keytrack      = 0.30f;
+    amp_env.attack       = 0.004f;
+    amp_env.decay        = 0.45f;
+    amp_env.sustain      = 0.92f;
+    amp_env.release      = 0.48f;
+    mod_env_target       = MOD_CUTOFF;
+    mod_env_depth        = 0.15f;
+    lfo.target           = MOD_PAN;
+    lfo.rate             = 2.6f;
+    lfo.depth            = 0.18f;
+    master_gain          = 0.86f;
+}
+
+void InstrumentPatch::init_macro_defaults() {
+    init_default();
+    engine            = ENGINE_MACRO;
+    memset(&macro_p, 0, sizeof(macro_p));
+    macro_p.machine   = MACRO_BRAIDS_CSW;
+    macro_p.octave    = 0;
+    macro_p.semi      = 0;
+    macro_p.harmonics = 0.38f;
+    macro_p.timbre    = 0.48f;
+    macro_p.morph     = 0.34f;
+    macro_p.aux_sub   = 0.24f;
+    macro_p.spread    = 0.52f;
+    macro_p.color     = 0.22f;
+    filter.cutoff     = 0.76f;
+    filter.res        = 0.18f;
+    filter.drive      = 0.16f;
+    filter.keytrack   = 0.42f;
+    amp_env.attack    = 0.010f;
+    amp_env.decay     = 0.36f;
+    amp_env.sustain   = 0.78f;
+    amp_env.release   = 0.42f;
+    mod_env_target    = MOD_SHAPE;
+    mod_env_depth     = 0.28f;
+    lfo.target        = MOD_SHAPE;
+    lfo.rate          = 1.1f;
+    lfo.depth         = 0.12f;
+    master_gain       = 0.82f;
+}
+
 void SampleBuffer::attach(int16_t* buf, uint32_t cap) {
     data = buf;
     capacity = cap;
@@ -120,47 +177,78 @@ void SampleBuffer::attach(int16_t* buf, uint32_t cap) {
     memset(peaks, 0, sizeof(peaks));
 }
 
-/* Built-in crisp synthetic drum kit / groove sample so Sampler & Drum Slicer work immediately out of the box! */
+/* Built-in crisp synthetic drum kit / groove sample so Sampler & Drum Slicer work immediately out of the box!
+ * Zero division & zero expf() inside the 192,000-sample loop (~40x faster on boot!). */
 void SampleBuffer::generate_demo_drum_loop() {
     if (!data || capacity < 48000u * 4u) return;
     const uint32_t total = 48000u * 4u; /* 4 seconds = 16 clean 0.25s slices */
     const uint32_t slice_len = total / 16u;
     dsp::Rng r;
-    for (uint32_t i = 0; i < total; i++) {
-        uint32_t sl = i / slice_len;
-        uint32_t t = i % slice_len;
-        float tf = (float)t * dsp::INV_SR;
-        float out = 0.0f;
 
-        if (sl % 4 == 0) {
+    const float m_kfreq = expf(-36.0f * dsp::INV_SR);
+    const float m_kenv  = expf(-11.0f * dsp::INV_SR);
+    const float m_sbody = expf(-24.0f * dsp::INV_SR);
+    const float m_ssnap = expf(-18.0f * dsp::INV_SR);
+    const float m_hat_o = expf(-14.0f * dsp::INV_SR);
+    const float m_hat_c = expf(-42.0f * dsp::INV_SR);
+    const float m_chd   = expf(-6.5f  * dsp::INV_SR);
+    static const float CHORD_HZ[4] = {261.63f, 329.63f, 392.00f, 493.88f};
+
+    for (uint32_t sl = 0u; sl < 16u; sl++) {
+        int16_t* dst = data + sl * slice_len;
+        if (sl >= 12u) {
+            /* Slice 12..15: warm melodic chord stabs for sampling fun! */
+            float inc0 = CHORD_HZ[sl - 12u] * dsp::INV_SR;
+            float inc1 = inc0 * 1.5f;
+            float inc2 = inc0 * 2.0f;
+            float p0 = 0.0f, p1 = 0.0f, p2 = 0.0f, env = 0.80f;
+            for (uint32_t t = 0u; t < slice_len; t++) {
+                float out = (dsp::fast_sin01(p0) * 0.5f +
+                             dsp::fast_sin01(p1) * 0.3f +
+                             dsp::fast_sin01(p2) * 0.15f) * env;
+                dst[t] = (int16_t)(dsp::clampf(out, -0.98f, 0.98f) * 32760.0f);
+                p0 += inc0; if (p0 >= 1.0f) p0 -= 1.0f;
+                p1 += inc1; if (p1 >= 1.0f) p1 -= 1.0f;
+                p2 += inc2; if (p2 >= 1.0f) p2 -= 1.0f;
+                env *= m_chd;
+            }
+        } else if ((sl & 3u) == 0u) {
             /* Punchy analog kick */
-            float freq = 46.0f + 140.0f * expf(-tf * 36.0f);
-            float ph = freq * tf;
-            float env = expf(-tf * 11.0f);
-            out = dsp::fast_tanh(dsp::fast_sin01(ph) * 2.1f) * env * 0.90f;
-        } else if (sl % 4 == 2) {
+            float ef = 140.0f, env = 0.90f, tf = 0.0f;
+            for (uint32_t t = 0u; t < slice_len; t++) {
+                float ph = (46.0f + ef) * tf;
+                float out = dsp::fast_tanh(dsp::fast_sin01(ph) * 2.1f) * env;
+                dst[t] = (int16_t)(dsp::clampf(out, -0.98f, 0.98f) * 32760.0f);
+                tf += dsp::INV_SR;
+                ef *= m_kfreq;
+                env *= m_kenv;
+            }
+        } else if ((sl & 3u) == 2u) {
             /* Crisp snare (tone + filtered noise) */
-            float body = dsp::fast_sin01(185.0f * tf) * expf(-tf * 24.0f);
-            float snap = r.next_bipolar() * expf(-tf * 18.0f);
-            out = (body * 0.55f + snap * 0.65f) * 0.85f;
-        } else if (sl % 2 == 1) {
+            float inc = 185.0f * dsp::INV_SR;
+            float ph = 0.0f, eb = 0.55f * 0.85f, es = 0.65f * 0.85f;
+            for (uint32_t t = 0u; t < slice_len; t++) {
+                float out = dsp::fast_sin01(ph) * eb + r.next_bipolar() * es;
+                dst[t] = (int16_t)(dsp::clampf(out, -0.98f, 0.98f) * 32760.0f);
+                ph += inc; if (ph >= 1.0f) ph -= 1.0f;
+                eb *= m_sbody;
+                es *= m_ssnap;
+            }
+        } else {
             /* Closed/Open hi-hat */
-            float decay = (sl == 7 || sl == 15) ? 14.0f : 42.0f;
-            float n = r.next_bipolar();
-            float metal = dsp::fast_sin01(4120.0f * tf) * 0.3f + dsp::fast_sin01(6340.0f * tf) * 0.25f;
-            out = (n * 0.6f + metal * 0.4f) * expf(-tf * decay) * 0.65f;
+            float m_h = (sl == 7u || sl == 15u) ? m_hat_o : m_hat_c;
+            float inc1 = 4120.0f * dsp::INV_SR, inc2 = 6340.0f * dsp::INV_SR;
+            float p1 = 0.0f, p2 = 0.0f, env = 0.65f;
+            for (uint32_t t = 0u; t < slice_len; t++) {
+                float n = r.next_bipolar();
+                float metal = dsp::fast_sin01(p1) * 0.3f + dsp::fast_sin01(p2) * 0.25f;
+                float out = (n * 0.6f + metal * 0.4f) * env;
+                dst[t] = (int16_t)(dsp::clampf(out, -0.98f, 0.98f) * 32760.0f);
+                p1 += inc1; if (p1 >= 1.0f) p1 -= 1.0f;
+                p2 += inc2; if (p2 >= 1.0f) p2 -= 1.0f;
+                env *= m_h;
+            }
         }
-        /* Slice 12..15: warm melodic chord stabs for sampling fun! */
-        if (sl >= 12) {
-            static const float CHORD_HZ[4] = {261.63f, 329.63f, 392.00f, 493.88f};
-            float f0 = CHORD_HZ[sl - 12];
-            float env = expf(-tf * 6.5f);
-            out = (dsp::fast_sin01(f0 * tf) * 0.5f +
-                   dsp::fast_sin01(f0 * 1.5f * tf) * 0.3f +
-                   dsp::fast_sin01(f0 * 2.0f * tf) * 0.15f) * env * 0.80f;
-        }
-        float c = dsp::clampf(out, -0.98f, 0.98f);
-        data[i] = (int16_t)(c * 32760.0f);
     }
     length = total;
     builtin_kit_id = 0u;
@@ -543,6 +631,16 @@ void SoundEngine::note_on(uint8_t midi_note, uint8_t velocity) {
     vc.smp_gphase   = 0.0;
     vc.smp_anchor_a = 0.0;
     vc.smp_anchor_b = 0.0;
+
+    /* Reset multisampler & macro machine voice states */
+    vc.filt_r.reset();
+    vc.ms_zone_a    = -1;
+    vc.ms_zone_b    = -1;
+    vc.ms_pos_a     = 0.0f;
+    vc.ms_pos_b     = 0.0f;
+    vc.ms_blend_b   = 0.0f;
+    vc.ms_triggered = false;
+    vc.macro_st.reset(voice_age_ * 7919u + (uint32_t)midi_note * 131u + (uint32_t)pick * 17u);
 }
 
 void SoundEngine::note_off(uint8_t midi_note) {
@@ -804,6 +902,9 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         }
 
         vc.filt.set_params_norm(cut_norm, dsp::clampf(res_norm, 0.0f, 0.96f));
+        if (patch.engine == ENGINE_MACRO) {
+            vc.filt_r.set_params_norm(cut_norm, dsp::clampf(res_norm, 0.0f, 0.96f));
+        }
         const float pan_c = dsp::clampf(pan, -0.9f, 0.9f);
         /* Clean polyphonic headroom (~0.30 per voice so 4-8 note chords stay clean & never clip speakers!) */
         const float voice_scale = vel_gain * patch.master_gain * 0.34f;
@@ -839,8 +940,10 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         bool  wt_use_b = false, wt_use_warp = false;
         if (patch.engine == ENGINE_WAVETABLE) {
             const int wt_n = WavetableBank::num_tables();
-            wt_tbl_a = ((int)patch.wt_p.table_a < wt_n) ? (int)patch.wt_p.table_a : 0;
-            wt_tbl_b = ((int)patch.wt_p.table_b < wt_n) ? (int)patch.wt_p.table_b : 0;
+            const int ta = patch.wt_p.get_table_a();
+            const int tb = patch.wt_p.get_table_b();
+            wt_tbl_a = (ta >= 0 && ta < wt_n) ? ta : 0;
+            wt_tbl_b = (tb >= 0 && tb < wt_n) ? tb : 0;
             wt_pos_a = dsp::clampf(patch.wt_p.pos_a + shape_mod, 0.0f, 1.0f);
             wt_pos_b = dsp::clampf(patch.wt_p.pos_b + shape_mod, 0.0f, 1.0f);
             wt_blend = dsp::clampf(patch.wt_p.blend + layer_b_mod, 0.0f, 1.0f);
@@ -864,6 +967,70 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
                 wt_inv_1mk  = 0.5f / (1.0f - wt_warp_k);
             }
             if (vc.amp_env.val >= env_peak) last_wt_pos_ = wt_pos_a;
+        }
+
+        /* Precompute Velocity-Layered Multisampler voice params */
+        float ms_inc_a = 1.0f, ms_inc_b = 1.0f;
+        float ms_warm_drv = 1.0f, ms_warm_norm = 1.0f;
+        bool  ms_use_warm = false;
+        if (patch.engine == ENGINE_MULTISAMPLE) {
+            if (!vc.ms_triggered) {
+                int adj_v = dsp::clampi((int)vc.vel + (int)(patch.multi_p.vel_bias * 48.0f), 1, 127);
+                int play_note = dsp::clampi((int)vc.note + (int)patch.multi_p.octave * 12, 0, 127);
+                int z0 = MultisampleBank::is_ready()
+                       ? MultisampleBank::find_zones((uint8_t)play_note, (uint8_t)adj_v,
+                                                     patch.multi_p.vel_xfade != 0u,
+                                                     vc.ms_zone_a, vc.ms_zone_b, vc.ms_blend_b)
+                       : -1;
+                if (z0 >= 0) {
+                    const MultiZone* zs = MultisampleBank::active_zones();
+                    float soff = dsp::clampf(patch.multi_p.start_offset, 0.0f, 0.45f);
+                    vc.ms_pos_a = soff * (float)zs[vc.ms_zone_a].length;
+                    if (vc.ms_zone_b >= 0) vc.ms_pos_b = soff * (float)zs[vc.ms_zone_b].length;
+                    MultisampleBank::record_hit((uint8_t)play_note, (uint8_t)adj_v, vc.vel, zs[z0].vel_layer, z0);
+                    if (zs[vc.ms_zone_a].length < 4u) {
+                        /* Highlighted empty placeholder slot -> silent until user records into it! */
+                        vc.active = false;
+                    }
+                } else {
+                    /* Velocity fell into silent floor (below bottom zone's lo_vel) or empty workspace! */
+                    MultisampleBank::record_silent_hit((uint8_t)play_note, (uint8_t)adj_v, vc.vel);
+                    vc.active = false;
+                }
+                vc.ms_triggered = true;
+                if (!vc.active) continue;
+            }
+            if (MultisampleBank::is_ready() && vc.ms_zone_a >= 0 && vc.ms_zone_a < MultisampleBank::active_zone_count()) {
+                const MultiZone* zs = MultisampleBank::active_zones();
+                float wfl = dsp::clampf(patch.multi_p.drift_warmth, 0.0f, 1.0f);
+                float tape_wow = dsp::fast_sin01(vc.drift_phase * 1.4f) * (wfl * 0.14f);
+                float base_semi = (float)vc.note + (float)(patch.multi_p.octave * 12) +
+                                  patch.multi_p.tune_semi + pitch_semi_mod + tape_wow;
+                const MultiZone& za = zs[vc.ms_zone_a];
+                float da = base_semi - (float)za.root_note + za.tune_semi;
+                ms_inc_a = za.sr_ratio * (dsp::midi_to_hz(60.0f + da) * (1.0f / 261.625565f));
+                if (vc.ms_zone_b >= 0 && vc.ms_zone_b < MultisampleBank::active_zone_count()) {
+                    const MultiZone& zb = zs[vc.ms_zone_b];
+                    float db = base_semi - (float)zb.root_note + zb.tune_semi;
+                    ms_inc_b = zb.sr_ratio * (dsp::midi_to_hz(60.0f + db) * (1.0f / 261.625565f));
+                }
+                if (wfl > 0.05f) {
+                    ms_use_warm = true;
+                    ms_warm_drv = 1.0f + wfl * 1.8f;
+                    ms_warm_norm = 1.0f / (0.72f + 0.28f * ms_warm_drv);
+                }
+            }
+        }
+
+        /* Precompute Open-XY / Mutable Macro Machine base frequency increment */
+        float macro_inc = 0.005f;
+        const float macro_vel_norm = (float)vc.vel * (1.0f / 127.0f);
+        if (patch.engine == ENGINE_MACRO) {
+            float msemi = (float)vc.note + (float)(patch.macro_p.octave * 12 + patch.macro_p.semi) +
+                          pitch_semi_mod + drift_semi * 0.22f;
+            macro_inc = dsp::midi_to_hz(msemi) * dsp::INV_SR;
+            if (macro_inc < 0.00005f) macro_inc = 0.00005f;
+            if (macro_inc > 0.45f)    macro_inc = 0.45f;
         }
 
         /* String period & reciprocal */
@@ -928,6 +1095,8 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
             if (aenv > env_peak) env_peak = aenv;
 
             float sig = 0.0f;
+            float sig_r = 0.0f;
+            bool  stereo_sig = false;
             if (patch.engine == ENGINE_SYNTH) {
                 for (int l = 0; l < SYNTH_NUM_LAYERS; l++) {
                     if (layer_lvl[l] <= 0.001f) continue;
@@ -972,6 +1141,31 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
                     sig += dsp::fast_sin01(vc.phase[2]) * wt_sub * 0.52f;
                 }
                 sig *= 0.85f;
+            } else if (patch.engine == ENGINE_MULTISAMPLE) {
+                bool ended_a = false;
+                float sa = MultisampleBank::read_zone_sample(vc.ms_zone_a, vc.ms_pos_a, ms_inc_a,
+                                                             patch.multi_p.loop_mode, ended_a);
+                if (vc.ms_zone_b >= 0 && vc.ms_blend_b > 0.005f) {
+                    bool ended_b = false;
+                    float sb = MultisampleBank::read_zone_sample(vc.ms_zone_b, vc.ms_pos_b, ms_inc_b,
+                                                                 patch.multi_p.loop_mode, ended_b);
+                    sig = sa * (1.0f - vc.ms_blend_b) + sb * vc.ms_blend_b;
+                    if (ended_a && ended_b) { vc.active = false; break; }
+                } else {
+                    sig = sa;
+                    if (ended_a) { vc.active = false; break; }
+                }
+                if (ms_use_warm) {
+                    sig = dsp::fast_tanh(sig * ms_warm_drv) * ms_warm_norm;
+                }
+                sig *= 1.25f;
+            } else if (patch.engine == ENGINE_MACRO) {
+                MacroEngine::render_sample(vc.macro_st, patch.macro_p, macro_inc,
+                                           shape_mod, layer_b_mod, macro_vel_norm, sample_,
+                                           sig, sig_r);
+                sig   *= 0.78f;
+                sig_r *= 0.78f;
+                stereo_sig = true;
             } else if (patch.engine == ENGINE_STRING) {
                 int rd = (vc.ks_idx - ks_period) & (Voice::KS_LEN - 1);
                 float delayed = vc.ks_buf[rd];
@@ -1056,14 +1250,25 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
                 }
             }
 
-            if (use_drive) {
-                sig = dsp::fast_tanh(sig * drive_gain) * inv_drive_norm;
-            }
-            sig = vc.filt.process(sig, (int)patch.filter.mode);
+            if (stereo_sig) {
+                if (use_drive) {
+                    sig   = dsp::fast_tanh(sig   * drive_gain) * inv_drive_norm;
+                    sig_r = dsp::fast_tanh(sig_r * drive_gain) * inv_drive_norm;
+                }
+                sig   = vc.filt.process(sig,   (int)patch.filter.mode);
+                sig_r = vc.filt_r.process(sig_r, (int)patch.filter.mode);
+                out_l[i] += sig   * aenv * pan_l;
+                out_r[i] += sig_r * aenv * pan_r;
+            } else {
+                if (use_drive) {
+                    sig = dsp::fast_tanh(sig * drive_gain) * inv_drive_norm;
+                }
+                sig = vc.filt.process(sig, (int)patch.filter.mode);
 
-            float vout = sig * aenv;
-            out_l[i] += vout * pan_l;
-            out_r[i] += vout * pan_r;
+                float vout = sig * aenv;
+                out_l[i] += vout * pan_l;
+                out_r[i] += vout * pan_r;
+            }
         }
     }
 

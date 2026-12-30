@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include "../hal/hal_types.h"
 #include "dsp_math.h"
+#include "multisample_bank.h"
+#include "macro_engine.h"
 
 namespace elz {
 
@@ -99,16 +101,31 @@ struct SamplerParams {
 };
 
 struct WavetableParams {
-    uint8_t table_a;   /* 0..23: Primary stock ELZ_1 play wavetable */
-    uint8_t table_b;   /* 0..23: Secondary stock ELZ_1 play wavetable */
+    uint8_t table_a;   /* Low 8 bits of primary wavetable index (0..511; high nibble in pad0[3:0]) */
+    uint8_t table_b;   /* Low 8 bits of secondary wavetable index (0..511; high nibble in pad0[7:4]) */
     int8_t  octave;    /* -2..+2: Main wavetable octave shift */
-    uint8_t pad0;
+    uint8_t pad0;      /* High nibbles: [3:0] = table_a[11:8], [7:4] = table_b[11:8] (0 on legacy v3/v4!) */
     float   pos_a;     /* 0..1: Primary 64-frame morph position */
     float   pos_b;     /* 0..1: Secondary 64-frame morph position */
     float   blend;     /* 0..1: Crossfade blend Table A -> Table B */
     float   detune;    /* 0..1: Stereo unison detune & spread */
     float   sub_level; /* 0..1: -1 octave warm sub oscillator */
     float   warp;      /* 0..1: Phase bend / harmonic symmetry warp */
+
+    inline int get_table_a() const { return (int)table_a | (((int)(pad0 & 0x0Fu)) << 8); }
+    inline int get_table_b() const { return (int)table_b | (((int)((pad0 >> 4) & 0x0Fu)) << 8); }
+    inline void set_table_a(int idx) {
+        if (idx < 0) idx = 0;
+        if (idx > 4095) idx = 4095;
+        table_a = (uint8_t)(idx & 0xFF);
+        pad0    = (uint8_t)((pad0 & 0xF0u) | (uint8_t)((idx >> 8) & 0x0F));
+    }
+    inline void set_table_b(int idx) {
+        if (idx < 0) idx = 0;
+        if (idx > 4095) idx = 4095;
+        table_b = (uint8_t)(idx & 0xFF);
+        pad0    = (uint8_t)((pad0 & 0x0Fu) | (uint8_t)(((idx >> 8) & 0x0F) << 4));
+    }
 };
 
 struct InstrumentPatch {
@@ -125,11 +142,15 @@ struct InstrumentPatch {
     union {
         SamplerParams   sampler_p;
         WavetableParams wt_p;
+        MultiParams     multi_p;
+        MacroParams     macro_p;
     };
     float           master_gain = 0.78f;
 
     void init_default();
     void init_wavetable_defaults();
+    void init_multisample_defaults();
+    void init_macro_defaults();
 };
 
 /* Shared Sample Buffer (Melodic Sampler & Drum Slicer, mono 48 kHz int16 up to 16 sec = 768k samples) */
@@ -172,6 +193,7 @@ public:
     const SampleBuffer& sample_buf() const { return sample_; }
 
     int active_voice_count() const;
+    uint32_t note_on_count() const { return voice_age_; }
     float lfo_value() const { return lfo_val_; }
     float lfo_phase() const { return lfo_phase_; }
     float last_env_value() const { return last_env_; }
@@ -227,6 +249,7 @@ private:
         EnvState amp_env;
         EnvState mod_env;
         dsp::SvfFilter filt;
+        dsp::SvfFilter filt_r;
 
         /* String waveguide delay line (up to 1024 samples -> down to ~47 Hz) */
         static constexpr int KS_LEN = 1024;
@@ -242,6 +265,17 @@ private:
         double   smp_anchor_b = 0.0;
         uint32_t smp_start    = 0;
         uint32_t smp_end      = 0;
+
+        /* Velocity-Layered Multisampler voice state */
+        int      ms_zone_a    = -1;
+        int      ms_zone_b    = -1;
+        float    ms_pos_a     = 0.0f;
+        float    ms_pos_b     = 0.0f;
+        float    ms_blend_b   = 0.0f;
+        bool     ms_triggered = false;
+
+        /* Open-XY / Mutable Macro Machine voice state */
+        MacroVoiceState macro_st;
     };
 
     Voice        voices_[SYNTH_MAX_VOICES];

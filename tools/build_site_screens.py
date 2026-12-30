@@ -23,6 +23,8 @@ OBJ_DIR = ROOT / "build" / "desktop" / "site_objs"
 SRCS = [
     ROOT / "core" / "audio" / "dsp_math.cpp",
     ROOT / "core" / "audio" / "wavetable_bank.cpp",
+    ROOT / "core" / "audio" / "multisample_bank.cpp",
+    ROOT / "core" / "audio" / "macro_engine.cpp",
     ROOT / "core" / "audio" / "synth_engine.cpp",
     ROOT / "core" / "audio" / "fx_eq.cpp",
     ROOT / "core" / "audio" / "sequencer.cpp",
@@ -51,38 +53,46 @@ GRID_META = [
     ("03-engine-sampler",   "ENGINE / SMP",      "cyan"),
     ("04-engine-drum",      "ENGINE / DRM",      "cyan"),
     ("05-engine-wavetable", "ENGINE / WAVE",     "cyan"),
-    ("06-layer-wave",       "LAYER / A",         "cyan"),
-    ("07-layer-str-body",   "STR BODY",          "pink"),
-    ("08-layer-smp-mode",   "SMP MODE",          "violet"),
-    ("09-layer-slice",      "SLICE",             "orange"),
-    ("10-layer-wt-morph",   "WT MORPH",          "pink"),
-    ("11-motion-amp",       "MOTION / AMP",      "amber"),
-    ("12-motion-mod",       "MOTION / MOD",      "amber"),
-    ("13-motion-lfo",       "MOTION / LFO",      "leaf"),
-    ("14-filter-lp",        "FILTER / LP",       "cyan"),
-    ("15-filter-hp",        "FILTER / HP",       "violet"),
-    ("16-filter-bp",        "FILTER / BP",       "pink"),
-    ("17-filter-notch",     "FILTER / NOTCH",    "violet"),
-    ("18-tone-eq",          "TONE / EQ",         "orange"),
-    ("19-tone-delay-map",   "TONE / DLY MAP",    "orange"),
-    ("20-tone-delay-globe", "TONE / DLY GLOBE",  "violet"),
-    ("21-tone-reverb",      "TONE / RVB",        "orange"),
-    ("22-tape-play",        "TAPE / PLAY + FX",  "cyan"),
-    ("23-tape-rec",         "TAPE / REC",        "red"),
-    ("24-seq-endless",      "Endless Sequencer", "white"),
-    ("25-mem-patch",        "MEM / PATCH",       "white"),
-    ("26-mem-sample",       "MEM / SMP",         "orange"),
-    ("27-mem-ram",          "MEM / RAM",         "leaf"),
-    ("28-project-hub",      "PROJECT",           "violet"),
-    ("29-project-switch",   "PROJECT / SWITCH",  "violet"),
-    ("30-setup",            "SETUP",             "cyan"),
-    ("31-popup-metronome",  "METRONOME",         "amber"),
-    ("32-shutdown",         "SHUTTING DOWN",     "cyan"),
+    ("06-engine-multi",     "ENGINE / MULTI",    "cyan"),
+    ("07-engine-macro-fld", "LAB / BRAIDS",      "cyan"),
+    ("08-engine-macro-fm4", "LAB / 4-OP FM",     "cyan"),
+    ("09-engine-macro-chd", "LAB / CHORD",       "cyan"),
+    ("10-layer-wave",       "LAYER / A",         "cyan"),
+    ("11-layer-str-body",   "STR BODY",          "pink"),
+    ("12-layer-smp-mode",   "SMP MODE",          "violet"),
+    ("13-layer-slice",      "SLICE",             "orange"),
+    ("14-layer-wt-morph",   "WT MORPH",          "pink"),
+    ("15-layer-mlt-shape",  "MLT SHAPE",         "pink"),
+    ("16-layer-mcr-shape",  "LAB SHAPE",         "violet"),
+    ("17-motion-amp",       "MOTION / AMP",      "amber"),
+    ("18-motion-mod",       "MOTION / MOD",      "amber"),
+    ("19-motion-lfo",       "MOTION / LFO",      "leaf"),
+    ("20-filter-lp",        "FILTER / LP",       "cyan"),
+    ("21-filter-hp",        "FILTER / HP",       "violet"),
+    ("22-filter-bp",        "FILTER / BP",       "pink"),
+    ("23-filter-notch",     "FILTER / NOTCH",    "violet"),
+    ("24-tone-eq",          "TONE / EQ",         "orange"),
+    ("25-tone-delay-map",   "TONE / DLY MAP",    "orange"),
+    ("26-tone-delay-globe", "TONE / DLY GLOBE",  "violet"),
+    ("27-tone-reverb",      "TONE / RVB",        "orange"),
+    ("28-tone-mod",         "TONE / MOD FX",     "cyan"),
+    ("29-tape-play",        "TAPE / PLAY + FX",  "cyan"),
+    ("30-tape-rec",         "TAPE / REC",        "red"),
+    ("31-seq-endless",      "Endless Sequencer", "white"),
+    ("32-mem-patch",        "MEM / PATCH",       "white"),
+    ("33-mem-sample",       "MEM / SMP",         "orange"),
+    ("34-mem-ram",          "MEM / RAM",         "leaf"),
+    ("35-project-hub",      "PROJECT",           "violet"),
+    ("36-project-switch",   "PROJECT / SWITCH",  "violet"),
+    ("37-setup",            "SETUP",             "cyan"),
+    ("38-popup-metronome",  "METRONOME",         "amber"),
+    ("39-popup-credits",    "CREDITS",           "cyan"),
+    ("40-shutdown",         "SHUTTING DOWN",     "cyan"),
 ]
 
 
 def build_grid_poster(font_path: Path) -> None:
-    cols, rows = 8, 4
+    cols, rows = 8, 5
     img_w, img_h = 480, 640
     card_w, card_h = img_w + 2, img_h + 2
     cap_h = 44
@@ -143,12 +153,12 @@ def main() -> int:
         )
     subprocess.run([str(GPP), "-static", *objs, "-o", str(TMP_EXE)], check=True)
 
-    # Clear stale numbered PNGs before regenerating all 32 views
+    # Clear stale numbered PNGs before regenerating all 40 views
     for old_png in SCREENS_DIR.glob("*.png"):
         old_png.unlink()
 
     with tempfile.TemporaryDirectory() as td:
-        print("Rendering all 32 authentic 240x320 firmware views...")
+        print("Rendering all 40 authentic 240x320 firmware views...")
         subprocess.run([str(TMP_EXE), td], check=True)
 
         ppms = sorted(Path(td).glob("*.ppm"))
@@ -164,7 +174,7 @@ def main() -> int:
             print(f"  {out_png.name:28s} {up.width}x{up.height}  {sz:6d} B")
 
         # Refresh site favicon from the E.T. touching hands (FILTER / NOTCH) artwork
-        notch_png = SCREENS_DIR / "17-filter-notch.png"
+        notch_png = SCREENS_DIR / "23-filter-notch.png"
         if notch_png.exists():
             im = Image.open(notch_png).convert("RGBA")
             crop = im.crop((76, 140, 436, 500))

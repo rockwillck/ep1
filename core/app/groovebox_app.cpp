@@ -1,5 +1,7 @@
 #include "groovebox_app.h"
 #include "../audio/wavetable_bank.h"
+#include "../audio/multisample_bank.h"
+#include "../audio/macro_engine.h"
 #include <string.h>
 #include <math.h>
 
@@ -19,14 +21,21 @@ static void copy_str(char* dst, int cap, const char* src) {
 }
 
 static uint32_t simple_crc32(const void* data, uint32_t len) {
+    /* 256-entry IEEE 802.3 CRC-32 lookup table: bit-for-bit identical, ~15x faster on C6748 -mu! */
+    static uint32_t s_crc_lut[256];
+    static bool s_crc_init = false;
+    if (!s_crc_init) {
+        for (uint32_t i = 0u; i < 256u; i++) {
+            uint32_t c = i;
+            for (int b = 0; b < 8; b++) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            s_crc_lut[i] = c;
+        }
+        s_crc_init = true;
+    }
     const uint8_t* p = (const uint8_t*)data;
     uint32_t crc = 0xFFFFFFFFu;
-    for (uint32_t i = 0; i < len; i++) {
-        crc ^= (uint32_t)p[i];
-        for (int b = 0; b < 8; b++) {
-            uint32_t mask = (crc & 1u) ? 0xEDB88320u : 0u;
-            crc = (crc >> 1) ^ mask;
-        }
+    for (uint32_t i = 0u; i < len; i++) {
+        crc = s_crc_lut[(crc ^ p[i]) & 0xFFu] ^ (crc >> 8);
     }
     return crc ^ 0xFFFFFFFFu;
 }
@@ -45,7 +54,7 @@ static void make_slot_name11(char out11[11], const char prefix6[6], int slot_0_b
 static constexpr uint32_t STATE_MAGIC      = 0x31545345u; /* "EST1" */
 static constexpr uint32_t PROJECT_MAGIC    = 0x31525045u; /* "EPR1" */
 static constexpr uint32_t WT_CACHE24_MAGIC = 0x34325457u; /* "WT24" */
-static constexpr uint32_t WT_CACHEU_MAGIC  = 0x31555457u; /* "WTU1" */
+static constexpr uint32_t WT_CACHEU_MAGIC  = 0x32555457u; /* "WTU2" (up to 472 user Serum tables!) */
 static constexpr int LEGACY_ENGINE_COUNT = 4;
 
 struct WtCache24Blob {
@@ -66,8 +75,7 @@ struct WtCacheUserBlob {
     char     names[WT_MAX_USER_TABLES][16];
     int16_t  pcm[WT_MAX_USER_TABLES * WT_NUM_FRAMES * WT_FRAME_LEN];
 };
-static constexpr uint32_t WT_USER_WAV_SCRATCH_OFF = 1048576u; /* 1 MiB reserved for WtCacheUserBlob, 7 MiB for WAV! */
-static_assert(sizeof(WtCacheUserBlob) <= WT_USER_WAV_SCRATCH_OFF, "WtCacheUserBlob exceeds 1 MiB scratch split!");
+static_assert(sizeof(WtCacheUserBlob) <= SD_XFER_CAP, "WtCacheUserBlob exceeds SD_XFER_CAP!");
 
 struct SystemStateFileV1 {
     uint32_t        magic;
@@ -104,12 +112,24 @@ struct SystemStateFileV2 {
     uint8_t           pad_v2[2];
 };
 
-struct SystemStateFile {
+struct SystemStateFileV3 {
     SystemStateFileV2 v2;
     /* v3: Stock Wavetable Engine rig + 4 extra patch slots (14..17), 100% compatible with v1/v2 SD cards! */
     InstrumentPatch   wt_engine_patch;
     EqFxParams        wt_engine_eq;
-    PatchSlotMeta     extra_patches[GrooveboxApp::MAX_PATCHES - GrooveboxApp::LEGACY_MAX_PATCHES];
+    PatchSlotMeta     extra_patches[GrooveboxApp::V3_MAX_PATCHES - GrooveboxApp::LEGACY_MAX_PATCHES];
+};
+
+struct SystemStateFile {
+    SystemStateFileV3 v3;
+    /* v4: Velocity-Layered Multisampler + Open-XY Macro Engines + Expanded Mod FX Bus + 6 extra patch slots! */
+    InstrumentPatch   multi_engine_patch;
+    EqFxParams        multi_engine_eq;
+    InstrumentPatch   macro_engine_patch;
+    EqFxParams        macro_engine_eq;
+    ModFxParams       engine_mod_fx[ENGINE_COUNT];
+    PatchSlotMeta     extra_patches_v4[GrooveboxApp::MAX_PATCHES - GrooveboxApp::V3_MAX_PATCHES];
+    ModFxParams       patch_mod_fx[GrooveboxApp::MAX_PATCHES];
 };
 
 struct ProjectFileHeaderV1 {
@@ -153,45 +173,60 @@ struct ProjectFileHeaderV2 {
     uint32_t        loop_out;
 };
 
-struct ProjectFileHeader {
+struct ProjectFileHeaderV3 {
     ProjectFileHeaderV2 v2;
     /* v3: Stock Wavetable Engine rig (100% backwards-compatible with v1 & v2 ELZPRJxx.BIN!) */
     InstrumentPatch     wt_engine_patch;
     EqFxParams          wt_engine_eq;
 };
 
+struct ProjectFileHeader {
+    ProjectFileHeaderV3 v3;
+    /* v4: Multisampler + Macro Engines + Expanded Mod FX Bus! */
+    InstrumentPatch     multi_engine_patch;
+    EqFxParams          multi_engine_eq;
+    InstrumentPatch     macro_engine_patch;
+    EqFxParams          macro_engine_eq;
+    ModFxParams         engine_mod_fx[ENGINE_COUNT];
+};
+
 /* Compile-time guarantee: legacy v2 SD files (ELZSTAT.BIN = 15,368 B, ELZPRJ01.BIN = 7,232 B) stay byte-exact! */
 static_assert(sizeof(SystemStateFileV2) == 15368u, "SystemStateFileV2 size changed — would break existing SD ELZSTAT.BIN!");
 static_assert(sizeof(ProjectFileHeaderV2) == 7232u, "ProjectFileHeaderV2 size changed — would break existing SD ELZPRJxx.BIN!");
 
-static constexpr int NUM_FACTORY_PATCHES = 14;
+static constexpr int NUM_FACTORY_PATCHES = 18;
 
 static const char* factory_patch_name(int f_idx) {
     static const char* FACT_NAMES[NUM_FACTORY_PATCHES] = {
         "WARM DRIFT SAW", "VELVET PAD", "LOFI EP KEYS", "ACOUSTIC PLUCK",
         "WARM CELLO BOW", "MELODIC TAPE", "BOOMBAP KIT", "SUB BASS",
         "BLINDING LEAD", "80S SYNTH BASS", "80S LINN KIT",
-        "WT FORMANT PAD", "WT EP VINTAGE", "WT FM FOLD"
+        "WT FORMANT PAD", "WT EP VINTAGE", "WT FM FOLD",
+        "TAME PHASER EP", "MELLOTRON TAPE", "BRAIDS WESTCOAST", "DX4 POLY BRASS"
     };
     return (f_idx >= 0 && f_idx < NUM_FACTORY_PATCHES) ? FACT_NAMES[f_idx] : "USER PATCH";
 }
 
-static void populate_factory_patch(PatchSlotMeta& pm, int f_idx) {
+static void populate_factory_patch(PatchSlotMeta& pm, ModFxParams& pm_mod, int f_idx) {
     static const EngineType FACT_ENG[NUM_FACTORY_PATCHES] = {
         ENGINE_SYNTH, ENGINE_SYNTH, ENGINE_SYNTH, ENGINE_STRING,
         ENGINE_STRING, ENGINE_SAMPLER, ENGINE_DRUM_SLICER, ENGINE_SYNTH,
         ENGINE_SYNTH, ENGINE_SYNTH, ENGINE_DRUM_SLICER,
-        ENGINE_WAVETABLE, ENGINE_WAVETABLE, ENGINE_WAVETABLE
+        ENGINE_WAVETABLE, ENGINE_WAVETABLE, ENGINE_WAVETABLE,
+        ENGINE_MULTISAMPLE, ENGINE_MULTISAMPLE, ENGINE_MACRO, ENGINE_MACRO
     };
     pm.occupied       = true;
     pm.is_factory     = true;
     pm.has_sample_wav = false;
     copy_str(pm.name, 16, factory_patch_name(f_idx));
     pm.engine = FACT_ENG[f_idx];
-    if (FACT_ENG[f_idx] == ENGINE_WAVETABLE) pm.patch.init_wavetable_defaults();
-    else                                     pm.patch.init_default();
+    if      (FACT_ENG[f_idx] == ENGINE_WAVETABLE)   pm.patch.init_wavetable_defaults();
+    else if (FACT_ENG[f_idx] == ENGINE_MULTISAMPLE) pm.patch.init_multisample_defaults();
+    else if (FACT_ENG[f_idx] == ENGINE_MACRO)       pm.patch.init_macro_defaults();
+    else                                            pm.patch.init_default();
     pm.patch.engine = FACT_ENG[f_idx];
-    pm.eq = EqFxParams{};
+    pm.eq  = EqFxParams{};
+    pm_mod = ModFxParams{};
 
     if (f_idx == 1) {
         pm.patch.layers[0].shape = WAVE_SAW;  pm.patch.layers[0].level = 0.65f; pm.patch.layers[0].detune = -12.0f;
@@ -328,6 +363,53 @@ static void populate_factory_patch(PatchSlotMeta& pm, int f_idx) {
         pm.patch.lfo.shape = LFO_TRI; pm.patch.lfo.target = MOD_CUTOFF; pm.patch.lfo.rate = 1.8f; pm.patch.lfo.depth = 0.14f;
         pm.patch.filter.cutoff = 0.58f; pm.patch.filter.res = 0.28f; pm.patch.filter.drive = 0.34f;
         pm.eq.tape_sat = 0.32f; pm.eq.delay_mix = 0.22f; pm.eq.delay_time = 0.26f; pm.eq.delay_fb = 0.35f; pm.eq.reverb_mix = 0.24f;
+    } else if (f_idx == 14) {
+        /* TAME PHASER EP: 3-velocity-layer Vintage Rhodes + Small Stone Optical Phaser + Warm Tape Sat! */
+        pm.patch.multi_p.inst_idx     = 0u;    /* VINTAGE EP */
+        pm.patch.multi_p.vel_xfade    = 1u;
+        pm.patch.multi_p.drift_warmth = 0.38f;
+        pm.patch.amp_env.attack = 0.004f; pm.patch.amp_env.decay = 0.50f; pm.patch.amp_env.sustain = 0.90f; pm.patch.amp_env.release = 0.55f;
+        pm.patch.filter.cutoff = 0.80f; pm.patch.filter.res = 0.14f; pm.patch.filter.drive = 0.18f;
+        pm_mod.type = MODFX_PHASER; pm_mod.rate = 0.24f; pm_mod.depth = 0.68f; pm_mod.mix = 0.62f;
+        pm.eq.tape_sat = 0.34f; pm.eq.reverb_mix = 0.42f; pm.eq.reverb_size = 0.76f; pm.eq.delay_mix = 0.16f;
+    } else if (f_idx == 15) {
+        /* MELLOTRON TAPE: 2-velocity-layer Tape Flute/Strings + Juno Stereo Chorus + Space Reverb! */
+        pm.patch.multi_p.inst_idx     = 1u;    /* TAPE TRON */
+        pm.patch.multi_p.vel_xfade    = 1u;
+        pm.patch.multi_p.loop_mode    = 1u;
+        pm.patch.multi_p.drift_warmth = 0.52f;
+        pm.patch.amp_env.attack = 0.12f; pm.patch.amp_env.decay = 0.40f; pm.patch.amp_env.sustain = 0.95f; pm.patch.amp_env.release = 0.85f;
+        pm.patch.filter.cutoff = 0.72f; pm.patch.filter.res = 0.12f; pm.patch.filter.drive = 0.15f;
+        pm_mod.type = MODFX_CHORUS; pm_mod.rate = 0.28f; pm_mod.depth = 0.64f; pm_mod.mix = 0.56f;
+        pm.eq.tape_sat = 0.38f; pm.eq.reverb_mix = 0.50f; pm.eq.reverb_size = 0.82f; pm.eq.delay_mix = 0.18f;
+    } else if (f_idx == 16) {
+        /* BRAIDS WESTCOAST: Mutable Braids-Inspired Buchla Wavefolder + Stereo Chorus + Echo! */
+        pm.patch.macro_p.machine   = MACRO_BRAIDS_FOLD;
+        pm.patch.macro_p.harmonics = 0.32f;
+        pm.patch.macro_p.timbre    = 0.46f;
+        pm.patch.macro_p.morph     = 0.54f;
+        pm.patch.macro_p.aux_sub   = 0.36f;
+        pm.patch.macro_p.spread    = 0.58f;
+        pm.patch.macro_p.color     = 0.28f;
+        pm.patch.mod_env_target = MOD_SHAPE; pm.patch.mod_env_depth = 0.52f;
+        pm.patch.mod_env.attack = 0.006f; pm.patch.mod_env.decay = 0.34f; pm.patch.mod_env.sustain = 0.18f; pm.patch.mod_env.release = 0.30f;
+        pm.patch.filter.cutoff = 0.74f; pm.patch.filter.res = 0.20f;
+        pm_mod.type = MODFX_CHORUS; pm_mod.rate = 0.32f; pm_mod.depth = 0.58f; pm_mod.mix = 0.48f;
+        pm.eq.delay_mix = 0.24f; pm.eq.delay_time = 0.28f; pm.eq.reverb_mix = 0.30f; pm.eq.tape_sat = 0.24f;
+    } else if (f_idx == 17) {
+        /* DX4 POLY BRASS: 4-Op Polyphonic FM Brass + Lush Juno Stereo Chorus! */
+        pm.patch.macro_p.machine   = MACRO_FM_4OP;
+        pm.patch.macro_p.harmonics = 0.24f; /* Alg 1: Warm DX Brass */
+        pm.patch.macro_p.timbre    = 0.56f;
+        pm.patch.macro_p.morph     = 0.44f;
+        pm.patch.macro_p.aux_sub   = 0.22f;
+        pm.patch.macro_p.spread    = 0.62f;
+        pm.patch.macro_p.color     = 0.26f;
+        pm.patch.amp_env.attack = 0.045f; pm.patch.amp_env.decay = 0.45f; pm.patch.amp_env.sustain = 0.84f; pm.patch.amp_env.release = 0.52f;
+        pm.patch.mod_env_target = MOD_SHAPE; pm.patch.mod_env_depth = 0.42f;
+        pm.patch.filter.cutoff = 0.70f; pm.patch.filter.res = 0.16f;
+        pm_mod.type = MODFX_CHORUS; pm_mod.rate = 0.26f; pm_mod.depth = 0.66f; pm_mod.mix = 0.54f;
+        pm.eq.tape_sat = 0.32f; pm.eq.reverb_mix = 0.42f; pm.eq.delay_mix = 0.16f;
     }
 }
 
@@ -338,19 +420,50 @@ static bool is_linn_kit_patch(const PatchSlotMeta& pm) {
 
 alignas(8) static uint8_t g_state_raw[sizeof(SystemStateFile)];
 
+#ifndef __TMS320C6X__
+/* Desktop Simulator / Unit Tests default 16 MiB Multisample RAM Pool (mirrors ELZ_1 play DDR2 @ 0xC3000000!) */
+static constexpr uint32_t DESKTOP_MULTI_CAP = 8000000u;
+static int16_t g_desktop_multi_pool[DESKTOP_MULTI_CAP];
+#endif
+
 void GrooveboxApp::init(int16_t* tape_pool, uint32_t tape_pool_cap,
-                        int16_t* sample_pool, uint32_t sample_pool_cap) {
+                        int16_t* sample_pool, uint32_t sample_pool_cap,
+                        int16_t* multi_pool, uint32_t multi_pool_cap) {
     dsp::init_tables();
     WavetableBank::init_fallback();
-    for (int e = 0; e < ENGINE_COUNT; e++) {
-        if (e == ENGINE_WAVETABLE) engine_patches[e].init_wavetable_defaults();
-        else                       engine_patches[e].init_default();
-        engine_patches[e].engine = (EngineType)e;
-        engine_eq[e] = EqFxParams{};
+#ifndef __TMS320C6X__
+    if (!multi_pool || multi_pool_cap == 0u) {
+        multi_pool     = g_desktop_multi_pool;
+        multi_pool_cap = DESKTOP_MULTI_CAP;
     }
-    engine_eq[ENGINE_WAVETABLE].reverb_mix = 0.28f;
-    engine_eq[ENGINE_WAVETABLE].delay_mix  = 0.14f;
-    engine_eq[ENGINE_WAVETABLE].tape_sat   = 0.18f;
+#endif
+    MultisampleBank::init(multi_pool, multi_pool_cap);
+    for (int e = 0; e < ENGINE_COUNT; e++) {
+        if      (e == ENGINE_WAVETABLE)   engine_patches[e].init_wavetable_defaults();
+        else if (e == ENGINE_MULTISAMPLE) engine_patches[e].init_multisample_defaults();
+        else if (e == ENGINE_MACRO)       engine_patches[e].init_macro_defaults();
+        else                              engine_patches[e].init_default();
+        engine_patches[e].engine = (EngineType)e;
+        engine_eq[e]     = EqFxParams{};
+        engine_mod_fx[e] = ModFxParams{};
+    }
+    engine_eq[ENGINE_WAVETABLE].reverb_mix   = 0.28f;
+    engine_eq[ENGINE_WAVETABLE].delay_mix    = 0.14f;
+    engine_eq[ENGINE_WAVETABLE].tape_sat     = 0.18f;
+    engine_eq[ENGINE_MULTISAMPLE].reverb_mix = 0.34f;
+    engine_eq[ENGINE_MULTISAMPLE].delay_mix  = 0.12f;
+    engine_eq[ENGINE_MULTISAMPLE].tape_sat   = 0.26f;
+    engine_mod_fx[ENGINE_MULTISAMPLE].type   = MODFX_CHORUS;
+    engine_mod_fx[ENGINE_MULTISAMPLE].rate   = 0.28f;
+    engine_mod_fx[ENGINE_MULTISAMPLE].depth  = 0.56f;
+    engine_mod_fx[ENGINE_MULTISAMPLE].mix    = 0.28f;
+    engine_eq[ENGINE_MACRO].reverb_mix       = 0.30f;
+    engine_eq[ENGINE_MACRO].delay_mix        = 0.16f;
+    engine_eq[ENGINE_MACRO].tape_sat         = 0.20f;
+    engine_mod_fx[ENGINE_MACRO].type         = MODFX_CHORUS;
+    engine_mod_fx[ENGINE_MACRO].rate         = 0.30f;
+    engine_mod_fx[ENGINE_MACRO].depth        = 0.55f;
+    engine_mod_fx[ENGINE_MACRO].mix          = 0.22f;
     engine_patches[ENGINE_STRING].amp_env.attack = 0.004f;
     engine_patches[ENGINE_STRING].amp_env.sustain = 0.92f;
     engine_patches[ENGINE_STRING].amp_env.release = 0.70f;
@@ -365,8 +478,9 @@ void GrooveboxApp::init(int16_t* tape_pool, uint32_t tape_pool_cap,
     engine_eq[ENGINE_DRUM_SLICER].tape_sat   = 0.22f;
 
     active_engine = ENGINE_SYNTH;
-    patch = engine_patches[active_engine];
-    eq_fx = engine_eq[active_engine];
+    patch  = engine_patches[active_engine];
+    eq_fx  = engine_eq[active_engine];
+    mod_fx = engine_mod_fx[active_engine];
 
     sound.init(sample_pool, sample_pool_cap);
     fx_proc.init();
@@ -418,10 +532,10 @@ void GrooveboxApp::init(int16_t* tape_pool, uint32_t tape_pool_cap,
         songs[i].tracks_used_mask = 0x00u;
     }
 
-    /* Populate Factory Patch Library (11 curated sounds + 3 free user slots!) */
+    /* Populate Factory Patch Library (18 curated sounds + 6 free user slots!) */
     for (int i = 0; i < MAX_PATCHES; i++) {
         if (i < NUM_FACTORY_PATCHES) {
-            populate_factory_patch(patches[i], i);
+            populate_factory_patch(patches[i], patch_mod_fx[i], i);
         } else {
             patches[i].occupied = false;
             patches[i].is_factory = false;
@@ -430,6 +544,7 @@ void GrooveboxApp::init(int16_t* tape_pool, uint32_t tape_pool_cap,
             patches[i].engine = ENGINE_SYNTH;
             patches[i].patch.init_default();
             patches[i].eq = EqFxParams{};
+            patch_mod_fx[i] = ModFxParams{};
         }
     }
 
@@ -445,6 +560,7 @@ void GrooveboxApp::init(int16_t* tape_pool, uint32_t tape_pool_cap,
 void GrooveboxApp::sync_active_engine_rig() {
     engine_patches[active_engine] = patch;
     engine_eq[active_engine]      = eq_fx;
+    engine_mod_fx[active_engine]  = mod_fx;
 }
 
 static bool write_sample_wav11(const char fn[11], const SampleBuffer& sb, uint32_t* out_samps);
@@ -495,21 +611,21 @@ bool GrooveboxApp::save_project_file11(const char fn[11]) {
 
     ProjectFileHeader* hdr = (ProjectFileHeader*)g_sd_xfer_buf;
     memset((void*)hdr, 0, sizeof(ProjectFileHeader));
-    hdr->v2.v1.magic         = PROJECT_MAGIC;
-    hdr->v2.v1.version       = 3u;
-    hdr->v2.v1.bpm           = tape.bpm;
-    hdr->v2.v1.active_engine = active_engine;
-    hdr->v2.v1.seq_length    = (uint8_t)seq.length;
-    hdr->v2.v1.seq_div       = seq.step_div;
-    hdr->v2.v1.seq_swing     = seq.swing;
-    hdr->v2.v1.seq_gate      = seq.gate;
-    hdr->v2.v1.seq_root      = seq.root_note;
-    memcpy(hdr->v2.v1.seq_steps,      seq.steps,      sizeof(hdr->v2.v1.seq_steps));
-    memcpy(hdr->v2.v1.engine_patches, engine_patches, sizeof(hdr->v2.v1.engine_patches));
-    memcpy(hdr->v2.v1.engine_eq,      engine_eq,      sizeof(hdr->v2.v1.engine_eq));
-    memcpy(hdr->v2.v1.clips,          tape.clips,     sizeof(hdr->v2.v1.clips));
-    memcpy(hdr->v2.v1.fx_clips,       tape.fx_clips,  sizeof(hdr->v2.v1.fx_clips));
-    memcpy(hdr->v2.v1.track_vol,      tape.track_vol, sizeof(hdr->v2.v1.track_vol));
+    hdr->v3.v2.v1.magic         = PROJECT_MAGIC;
+    hdr->v3.v2.v1.version       = 4u;
+    hdr->v3.v2.v1.bpm           = tape.bpm;
+    hdr->v3.v2.v1.active_engine = active_engine;
+    hdr->v3.v2.v1.seq_length    = (uint8_t)seq.length;
+    hdr->v3.v2.v1.seq_div       = seq.step_div;
+    hdr->v3.v2.v1.seq_swing     = seq.swing;
+    hdr->v3.v2.v1.seq_gate      = seq.gate;
+    hdr->v3.v2.v1.seq_root      = seq.root_note;
+    memcpy(hdr->v3.v2.v1.seq_steps,      seq.steps,      sizeof(hdr->v3.v2.v1.seq_steps));
+    memcpy(hdr->v3.v2.v1.engine_patches, engine_patches, sizeof(hdr->v3.v2.v1.engine_patches));
+    memcpy(hdr->v3.v2.v1.engine_eq,      engine_eq,      sizeof(hdr->v3.v2.v1.engine_eq));
+    memcpy(hdr->v3.v2.v1.clips,          tape.clips,     sizeof(hdr->v3.v2.v1.clips));
+    memcpy(hdr->v3.v2.v1.fx_clips,       tape.fx_clips,  sizeof(hdr->v3.v2.v1.fx_clips));
+    memcpy(hdr->v3.v2.v1.track_vol,      tape.track_vol, sizeof(hdr->v3.v2.v1.track_vol));
 
     /* Compact & deduplicate ONLY active clips' PCM audio so deleted takes take 0 bytes
      * and copied/split clips share audio cleanly (faster SD writes + zero truncation!). */
@@ -522,7 +638,7 @@ bool GrooveboxApp::save_project_file11(const char fn[11]) {
     const uint32_t src_cap  = tape.pool_cap();
 
     for (int i = 0; i < TAPE_MAX_CLIPS; i++) {
-        TapeClip& dc = hdr->v2.v1.clips[i];
+        TapeClip& dc = hdr->v3.v2.v1.clips[i];
         if (!dc.active || dc.pool_len == 0u || !src_pool || dc.pool_offset >= src_cap) {
             if (!dc.active) { dc.pool_offset = 0u; dc.pool_len = 0u; }
             continue;
@@ -552,33 +668,40 @@ bool GrooveboxApp::save_project_file11(const char fn[11]) {
             dc.pool_len = 0u;
         }
     }
-    hdr->v2.v1.audio_samples = audio_samps;
+    hdr->v3.v2.v1.audio_samples = audio_samps;
 
     /* v2 complete Tape/Sequencer/Instrument session state */
-    hdr->v2.active_patch_idx  = (active_patch_idx >= 0 && active_patch_idx < MAX_PATCHES) ? (uint8_t)active_patch_idx : 0xFFu;
-    hdr->v2.active_sample_idx = (active_sample_idx >= 0 && active_sample_idx < MAX_SAMPLES) ? (uint8_t)active_sample_idx : 0u;
-    hdr->v2.octave            = octave;
-    hdr->v2.track_sel_mask    = tape.track_sel_mask;
-    hdr->v2.track_mute_mask   = tape.track_mute_mask;
-    uint8_t lm                = (uint8_t)tape.loop_mode;
+    hdr->v3.v2.active_patch_idx  = (active_patch_idx >= 0 && active_patch_idx < MAX_PATCHES) ? (uint8_t)active_patch_idx : 0xFFu;
+    hdr->v3.v2.active_sample_idx = (active_sample_idx >= 0 && active_sample_idx < MAX_SAMPLES) ? (uint8_t)active_sample_idx : 0u;
+    hdr->v3.v2.octave            = octave;
+    hdr->v3.v2.track_sel_mask    = tape.track_sel_mask;
+    hdr->v3.v2.track_mute_mask   = tape.track_mute_mask;
+    uint8_t lm                   = (uint8_t)tape.loop_mode;
     if (lm == 0u && tape.loop_enabled) lm = (uint8_t)LOOP_ALL;
-    hdr->v2.loop_enabled      = lm;
-    hdr->v2.snap_mode         = (uint8_t)tape.snap_mode;
-    hdr->v2.last_fx_type      = (uint8_t)tape.last_fx_type;
-    hdr->v2.seq_step_rec      = seq.step_rec ? 1u : 0u;
-    hdr->v2.seq_transpose     = (int8_t)dsp::clampi(seq.transpose, -24, 24);
-    hdr->v2.tape_speed        = tape.tape_speed;
-    hdr->v2.playhead_frame    = tape.playhead_frame();
-    hdr->v2.loop_in           = tape.loop_in;
-    hdr->v2.loop_out          = tape.loop_out;
+    hdr->v3.v2.loop_enabled      = lm;
+    hdr->v3.v2.snap_mode         = (uint8_t)tape.snap_mode;
+    hdr->v3.v2.last_fx_type      = (uint8_t)tape.last_fx_type;
+    hdr->v3.v2.seq_step_rec      = seq.step_rec ? 1u : 0u;
+    hdr->v3.v2.seq_transpose     = (int8_t)dsp::clampi(seq.transpose, -24, 24);
+    hdr->v3.v2.tape_speed        = tape.tape_speed;
+    hdr->v3.v2.playhead_frame    = tape.playhead_frame();
+    hdr->v3.v2.loop_in           = tape.loop_in;
+    hdr->v3.v2.loop_out          = tape.loop_out;
 
     /* v3 Wavetable Engine rig */
-    hdr->wt_engine_patch      = engine_patches[ENGINE_WAVETABLE];
-    hdr->wt_engine_eq         = engine_eq[ENGINE_WAVETABLE];
+    hdr->v3.wt_engine_patch      = engine_patches[ENGINE_WAVETABLE];
+    hdr->v3.wt_engine_eq         = engine_eq[ENGINE_WAVETABLE];
+
+    /* v4 Multisampler + Macro Engines + Expanded Mod FX Bus */
+    hdr->multi_engine_patch      = engine_patches[ENGINE_MULTISAMPLE];
+    hdr->multi_engine_eq         = engine_eq[ENGINE_MULTISAMPLE];
+    hdr->macro_engine_patch      = engine_patches[ENGINE_MACRO];
+    hdr->macro_engine_eq         = engine_eq[ENGINE_MACRO];
+    memcpy(hdr->engine_mod_fx, engine_mod_fx, sizeof(hdr->engine_mod_fx));
 
     uint32_t total_bytes = (uint32_t)sizeof(ProjectFileHeader) + audio_samps * 2u;
-    hdr->v2.v1.crc32 = 0u;
-    hdr->v2.v1.crc32 = simple_crc32(g_sd_xfer_buf, total_bytes);
+    hdr->v3.v2.v1.crc32 = 0u;
+    hdr->v3.v2.v1.crc32 = simple_crc32(g_sd_xfer_buf, total_bytes);
 
     return (elz_sd_write_file(fn, g_sd_xfer_buf, total_bytes) == 0);
 }
@@ -598,13 +721,16 @@ bool GrooveboxApp::load_project_file11(const char fn[11], bool restore_synth) {
     h1->crc32 = 0u;
     if (simple_crc32(g_sd_xfer_buf, rd) != saved_crc) return false;
 
-    const bool is_v3 = (h1->version >= 3u && rd >= sizeof(ProjectFileHeader));
+    const bool is_v4 = (h1->version >= 4u && rd >= sizeof(ProjectFileHeader));
+    const bool is_v3 = (h1->version >= 3u && rd >= sizeof(ProjectFileHeaderV3));
     const bool is_v2 = (h1->version >= 2u && rd >= sizeof(ProjectFileHeaderV2));
-    const uint32_t hdr_size = is_v3 ? (uint32_t)sizeof(ProjectFileHeader)
+    const uint32_t hdr_size = is_v4 ? (uint32_t)sizeof(ProjectFileHeader)
+                            : (is_v3 ? (uint32_t)sizeof(ProjectFileHeaderV3)
                             : (is_v2 ? (uint32_t)sizeof(ProjectFileHeaderV2)
-                                     : (uint32_t)sizeof(ProjectFileHeaderV1));
+                                     : (uint32_t)sizeof(ProjectFileHeaderV1)));
     const ProjectFileHeaderV2* h2 = is_v2 ? (const ProjectFileHeaderV2*)g_sd_xfer_buf : nullptr;
-    const ProjectFileHeader*   h3 = is_v3 ? (const ProjectFileHeader*)g_sd_xfer_buf : nullptr;
+    const ProjectFileHeaderV3* h3 = is_v3 ? (const ProjectFileHeaderV3*)g_sd_xfer_buf : nullptr;
+    const ProjectFileHeader*   h4 = is_v4 ? (const ProjectFileHeader*)g_sd_xfer_buf : nullptr;
 
     /* Always restore Tape & Sequencer from project file */
     seq.length    = dsp::clampi((int)h1->seq_length, 0, ENDLESS_MAX_STEPS);
@@ -646,7 +772,7 @@ bool GrooveboxApp::load_project_file11(const char fn[11], bool restore_synth) {
         tape.reset_playhead();
     }
 
-    /* Restore Synth / Patch / EQ / BPM / Octave ONLY on explicit project switch (NOT on boot where ELZSTAT.BIN is authoritative!) */
+    /* Restore Synth / Patch / EQ / ModFX / BPM / Octave ONLY on explicit project switch (NOT on boot where ELZSTAT.BIN is authoritative!) */
     if (restore_synth) {
         tape.bpm      = dsp::clampf(h1->bpm, 40.0f, 240.0f);
         active_engine = (h1->active_engine < ENGINE_COUNT) ? h1->active_engine : ENGINE_SYNTH;
@@ -659,21 +785,54 @@ bool GrooveboxApp::load_project_file11(const char fn[11], bool restore_synth) {
         } else {
             engine_patches[ENGINE_WAVETABLE].init_wavetable_defaults();
             if (WavetableBank::has_contents_bank()) {
-                engine_patches[ENGINE_WAVETABLE].wt_p.table_a = 0u;
-                engine_patches[ENGINE_WAVETABLE].wt_p.table_b = 17u;
+                engine_patches[ENGINE_WAVETABLE].wt_p.set_table_a(0);
+                engine_patches[ENGINE_WAVETABLE].wt_p.set_table_b(17);
             }
             engine_eq[ENGINE_WAVETABLE] = EqFxParams{};
             engine_eq[ENGINE_WAVETABLE].reverb_mix = 0.28f;
             engine_eq[ENGINE_WAVETABLE].delay_mix  = 0.14f;
         }
+        if (is_v4) {
+            engine_patches[ENGINE_MULTISAMPLE] = h4->multi_engine_patch;
+            engine_patches[ENGINE_MULTISAMPLE].engine = ENGINE_MULTISAMPLE;
+            engine_eq[ENGINE_MULTISAMPLE]      = h4->multi_engine_eq;
+            engine_patches[ENGINE_MACRO]       = h4->macro_engine_patch;
+            engine_patches[ENGINE_MACRO].engine = ENGINE_MACRO;
+            engine_eq[ENGINE_MACRO]            = h4->macro_engine_eq;
+            memcpy(engine_mod_fx, h4->engine_mod_fx, sizeof(engine_mod_fx));
+        } else {
+            engine_patches[ENGINE_MULTISAMPLE].init_multisample_defaults();
+            engine_eq[ENGINE_MULTISAMPLE] = EqFxParams{};
+            engine_eq[ENGINE_MULTISAMPLE].reverb_mix = 0.34f;
+            engine_eq[ENGINE_MULTISAMPLE].delay_mix  = 0.12f;
+            engine_eq[ENGINE_MULTISAMPLE].tape_sat   = 0.26f;
+            engine_patches[ENGINE_MACRO].init_macro_defaults();
+            engine_eq[ENGINE_MACRO] = EqFxParams{};
+            engine_eq[ENGINE_MACRO].reverb_mix = 0.30f;
+            engine_eq[ENGINE_MACRO].delay_mix  = 0.16f;
+            engine_eq[ENGINE_MACRO].tape_sat   = 0.20f;
+            for (int e = 0; e < ENGINE_COUNT; e++) engine_mod_fx[e] = ModFxParams{};
+            engine_mod_fx[ENGINE_MULTISAMPLE].type  = MODFX_CHORUS;
+            engine_mod_fx[ENGINE_MULTISAMPLE].rate  = 0.28f;
+            engine_mod_fx[ENGINE_MULTISAMPLE].depth = 0.56f;
+            engine_mod_fx[ENGINE_MULTISAMPLE].mix   = 0.28f;
+            engine_mod_fx[ENGINE_MACRO].type        = MODFX_CHORUS;
+            engine_mod_fx[ENGINE_MACRO].rate        = 0.30f;
+            engine_mod_fx[ENGINE_MACRO].depth       = 0.55f;
+            engine_mod_fx[ENGINE_MACRO].mix         = 0.22f;
+        }
         {
-            const uint8_t max_wt = (uint8_t)WavetableBank::num_tables();
-            if (engine_patches[ENGINE_WAVETABLE].wt_p.table_a >= max_wt) engine_patches[ENGINE_WAVETABLE].wt_p.table_a = 0u;
-            if (engine_patches[ENGINE_WAVETABLE].wt_p.table_b >= max_wt) engine_patches[ENGINE_WAVETABLE].wt_p.table_b = 0u;
+            const int max_wt = WavetableBank::num_tables();
+            if (engine_patches[ENGINE_WAVETABLE].wt_p.get_table_a() >= max_wt) engine_patches[ENGINE_WAVETABLE].wt_p.set_table_a(0);
+            if (engine_patches[ENGINE_WAVETABLE].wt_p.get_table_b() >= max_wt) engine_patches[ENGINE_WAVETABLE].wt_p.set_table_b(0);
+            const uint8_t max_ms = (uint8_t)MultisampleBank::num_instruments();
+            if (engine_patches[ENGINE_MULTISAMPLE].multi_p.inst_idx >= max_ms) engine_patches[ENGINE_MULTISAMPLE].multi_p.inst_idx = 0u;
+            if (engine_patches[ENGINE_MACRO].macro_p.machine >= (uint8_t)MACRO_MACHINE_COUNT) engine_patches[ENGINE_MACRO].macro_p.machine = 0u;
         }
         patch        = engine_patches[active_engine];
         patch.engine = active_engine;
         eq_fx        = engine_eq[active_engine];
+        mod_fx       = engine_mod_fx[active_engine];
         if (is_v2) {
             if (h2->active_patch_idx < (uint8_t)MAX_PATCHES && patches[h2->active_patch_idx].occupied) {
                 active_patch_idx = (int)h2->active_patch_idx;
@@ -688,6 +847,9 @@ bool GrooveboxApp::load_project_file11(const char fn[11], bool restore_synth) {
             octave = (int8_t)dsp::clampi((int)h2->octave, -2, 2);
         }
         restore_active_sample_audio(false);
+        if (active_engine == ENGINE_MULTISAMPLE) {
+            (void)MultisampleBank::select_instrument((int)patch.multi_p.inst_idx, g_sd_xfer_buf, SD_XFER_CAP);
+        }
     }
     return true;
 }
@@ -697,36 +859,36 @@ static void align_wt_indices_for_loaded_bank(InstrumentPatch engine_patches[ENGI
                                              EngineType active_engine,
                                              PatchSlotMeta patches[GrooveboxApp::MAX_PATCHES]) {
     const bool has_c = WavetableBank::has_contents_bank();
-    const uint8_t nwt = (uint8_t)WavetableBank::num_tables();
+    const int nwt = WavetableBank::num_tables();
 
     if (has_c) {
         /* Upgrade untouched 16-table initial defaults to authentic Sonicware Contents.bin tables
          * (starting directly on `01 TRI-PHASE` + `18 FORMANT`!) */
         auto& wtp = engine_patches[ENGINE_WAVETABLE].wt_p;
-        if (wtp.table_a == 6u && wtp.table_b == 11u && fabsf(wtp.pos_a - 0.28f) < 0.005f) {
-            wtp.table_a = 0u;   /* 01 TRI-PHASE */
-            wtp.table_b = 17u;  /* 18 FORMANT */
+        if (wtp.get_table_a() == 6 && wtp.get_table_b() == 11 && fabsf(wtp.pos_a - 0.28f) < 0.005f) {
+            wtp.set_table_a(0);   /* 01 TRI-PHASE */
+            wtp.set_table_b(17);  /* 18 FORMANT */
         }
         for (int k = 0; k < GrooveboxApp::MAX_PATCHES; k++) {
             auto& pm = patches[k];
             if (!pm.occupied || !pm.is_factory || pm.engine != ENGINE_WAVETABLE) continue;
-            if (strcmp(pm.name, "WT FORMANT PAD") == 0 && pm.patch.wt_p.table_a == 6u && pm.patch.wt_p.table_b == 11u) {
-                pm.patch.wt_p.table_a = 17u; pm.patch.wt_p.table_b = 10u; /* FORMANT / CHOIR */
-            } else if (strcmp(pm.name, "WT EP VINTAGE") == 0 && pm.patch.wt_p.table_a == 13u && pm.patch.wt_p.table_b == 9u) {
-                pm.patch.wt_p.table_a = 8u;  pm.patch.wt_p.table_b = 7u;  /* EP VINTAGE / ELECTRIC PIANO */
-            } else if (strcmp(pm.name, "WT FM FOLD") == 0 && pm.patch.wt_p.table_a == 4u && pm.patch.wt_p.table_b == 7u) {
-                pm.patch.wt_p.table_a = 15u; pm.patch.wt_p.table_b = 14u; /* FM+FOLD / FM+CRUSH */
+            if (strcmp(pm.name, "WT FORMANT PAD") == 0 && pm.patch.wt_p.get_table_a() == 6 && pm.patch.wt_p.get_table_b() == 11) {
+                pm.patch.wt_p.set_table_a(17); pm.patch.wt_p.set_table_b(10); /* FORMANT / CHOIR */
+            } else if (strcmp(pm.name, "WT EP VINTAGE") == 0 && pm.patch.wt_p.get_table_a() == 13 && pm.patch.wt_p.get_table_b() == 9) {
+                pm.patch.wt_p.set_table_a(8);  pm.patch.wt_p.set_table_b(7);  /* EP VINTAGE / ELECTRIC PIANO */
+            } else if (strcmp(pm.name, "WT FM FOLD") == 0 && pm.patch.wt_p.get_table_a() == 4 && pm.patch.wt_p.get_table_b() == 7) {
+                pm.patch.wt_p.set_table_a(15); pm.patch.wt_p.set_table_b(14); /* FM+FOLD / FM+CRUSH */
             }
         }
     }
 
-    /* Always clamp all wavetable indices safely to [0 .. num_tables()-1] */
-    if (engine_patches[ENGINE_WAVETABLE].wt_p.table_a >= nwt) engine_patches[ENGINE_WAVETABLE].wt_p.table_a = 0u;
-    if (engine_patches[ENGINE_WAVETABLE].wt_p.table_b >= nwt) engine_patches[ENGINE_WAVETABLE].wt_p.table_b = 0u;
+    /* Always clamp all wavetable indices safely to [0 .. num_tables()-1] (supports up to 512!) */
+    if (engine_patches[ENGINE_WAVETABLE].wt_p.get_table_a() >= nwt) engine_patches[ENGINE_WAVETABLE].wt_p.set_table_a(0);
+    if (engine_patches[ENGINE_WAVETABLE].wt_p.get_table_b() >= nwt) engine_patches[ENGINE_WAVETABLE].wt_p.set_table_b(0);
     for (int k = 0; k < GrooveboxApp::MAX_PATCHES; k++) {
         if (patches[k].occupied && patches[k].engine == ENGINE_WAVETABLE) {
-            if (patches[k].patch.wt_p.table_a >= nwt) patches[k].patch.wt_p.table_a = 0u;
-            if (patches[k].patch.wt_p.table_b >= nwt) patches[k].patch.wt_p.table_b = 0u;
+            if (patches[k].patch.wt_p.get_table_a() >= nwt) patches[k].patch.wt_p.set_table_a(0);
+            if (patches[k].patch.wt_p.get_table_b() >= nwt) patches[k].patch.wt_p.set_table_b(0);
         }
     }
     if (active_engine == ENGINE_WAVETABLE) {
@@ -735,11 +897,15 @@ static void align_wt_indices_for_loaded_bank(InstrumentPatch engine_patches[ENGI
     }
 }
 
-bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
+bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb, elz_boot_stage_cb_t stage_cb) {
     sd_ready = (elz_sd_mount() == 0);
     elz_hw_set_aux_gain(settings.aux_in_gain);
     last_hw_aux_gain_ = settings.aux_in_gain;
-    if (!sd_ready) return false;
+    if (!sd_ready) {
+        if (stage_cb) stage_cb("READY", 100);
+        return false;
+    }
+    if (stage_cb) stage_cb("WAVETABLES", 44);
 
     /* Auto-load authentic manufacturer wavetables from the user's own SD card files (0 bytes embedded!):
      *   1) `ELZ_1 play Contents.bin` -> 24 Sonicware HD tables (`01 TRI-PHASE` .. `24 RANDOM`),
@@ -789,7 +955,8 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
 
         WavetableBank::finish_oem_load();
 
-        /* 3) User Xfer Serum / WaveEdit `.wav` wavetables from `/WaveTableData/` (+ `/WAVETABLES/`, `/WT/`),
+        /* 3) User Xfer Serum / WaveEdit `.wav` wavetables (up to 472 tables -> 512 total!) from
+         *    `/ELZ_1 play/WaveTableData/`, `/WaveTableData/`, `/WAVETABLES/`, `/WT/` (+ 2 subfolder levels),
          *    cached locally in `ELZWTU.BIN` keyed by directory signature hash so boots stay instant! */
         {
             static elz_sd_wt_entry_t s_user_wt_list[WT_MAX_USER_TABLES];
@@ -819,26 +986,37 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
                         ublob->crc32 = 0u;
                         if (simple_crc32(ublob, exp_bytes) == saved_crc) {
                             decoded = (int)ublob->count;
+                            (void)WavetableBank::append_user_tables(decoded, ublob->names, ublob->pcm);
                         }
                     }
                 }
 
                 if (decoded == 0) {
-                    memset(ublob, 0, sizeof(WtCacheUserBlob));
-                    uint8_t* wav_buf = g_sd_xfer_buf + WT_USER_WAV_SCRATCH_OFF;
-                    const uint32_t wav_cap = SD_XFER_CAP - WT_USER_WAV_SCRATCH_OFF;
+                    /* Cache miss: decode each .wav directly into WavetableBank DDR2 using full 8 MiB g_sd_xfer_buf! */
                     if (progress_cb) progress_cb(0, user_n);
                     for (int i = 0; i < user_n && decoded < max_u; i++) {
+                        int16_t* dst_pcm = WavetableBank::reserve_user_slot_pcm(decoded);
+                        if (!dst_pcm) break;
                         uint32_t wsz = 0u;
-                        if (elz_sd_read_user_wt_wav(&s_user_wt_list[i], wav_buf, wav_cap, &wsz) == 0 &&
-                            WavetableBank::decode_serum_wav(wav_buf, wsz,
-                                                            ublob->pcm + (size_t)decoded * (size_t)(WT_NUM_FRAMES * WT_FRAME_LEN))) {
-                            copy_str(ublob->names[decoded], 16, s_user_wt_list[i].name);
+                        if (elz_sd_read_user_wt_wav(&s_user_wt_list[i], g_sd_xfer_buf, SD_XFER_CAP, &wsz) == 0 &&
+                            WavetableBank::decode_serum_wav(g_sd_xfer_buf, wsz, dst_pcm)) {
+                            WavetableBank::set_user_slot_name(decoded, s_user_wt_list[i].name);
                             decoded++;
                         }
                         if (progress_cb) progress_cb(i + 1, user_n);
                     }
                     if (decoded > 0) {
+                        WavetableBank::commit_user_tables(decoded);
+                        /* Serialize compact ELZWTU.BIN cache directly into g_sd_xfer_buf (<= 7.38 MiB) */
+                        memset(ublob, 0, hdr_bytes);
+                        const int u0 = WavetableBank::user_start();
+                        for (int i = 0; i < decoded; i++) {
+                            copy_str(ublob->names[i], 16, WavetableBank::table_name(u0 + i));
+                            const int16_t* sp = WavetableBank::table_pcm(u0 + i);
+                            if (sp) {
+                                memcpy(ublob->pcm + (size_t)i * (size_t)(WT_NUM_FRAMES * WT_FRAME_LEN), sp, tbl_bytes);
+                            }
+                        }
                         uint32_t used_bytes = hdr_bytes + (uint32_t)decoded * tbl_bytes;
                         ublob->magic        = WT_CACHEU_MAGIC;
                         ublob->crc32        = 0u;
@@ -848,38 +1026,41 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
                         (void)elz_sd_write_file("ELZWTU  BIN", ublob, used_bytes);
                     }
                 }
-
-                if (decoded > 0) {
-                    (void)WavetableBank::append_user_tables(decoded, ublob->names, ublob->pcm);
-                }
             }
         }
 
+        if (stage_cb) stage_cb("WAVETABLES", 62);
         align_wt_indices_for_loaded_bank(engine_patches, patch, active_engine, patches);
     }
+
+    /* Fast folder scan of SD:/MultiSamples/<Name>/ (zero WAV I/O until user selects an SD instrument!) */
+    MultisampleBank::scan_sd_instruments(g_sd_xfer_buf, SD_XFER_CAP);
+    if (stage_cb) stage_cb("SETTINGS", 76);
 
     SystemStateFile& g_state_blob = *reinterpret_cast<SystemStateFile*>(g_state_raw);
     uint32_t rd = 0u;
     if (elz_sd_read_file("ELZSTAT BIN", g_state_raw, sizeof(SystemStateFile), &rd) == 0 &&
-        (rd == sizeof(SystemStateFile) || rd == sizeof(SystemStateFileV2) || rd == sizeof(SystemStateFileV1)) &&
-        g_state_blob.v2.v1.magic == STATE_MAGIC) {
-        uint32_t saved_crc = g_state_blob.v2.v1.crc32;
-        g_state_blob.v2.v1.crc32 = 0u;
+        (rd == sizeof(SystemStateFile) || rd == sizeof(SystemStateFileV3) ||
+         rd == sizeof(SystemStateFileV2) || rd == sizeof(SystemStateFileV1)) &&
+        g_state_blob.v3.v2.v1.magic == STATE_MAGIC) {
+        uint32_t saved_crc = g_state_blob.v3.v2.v1.crc32;
+        g_state_blob.v3.v2.v1.crc32 = 0u;
         if (simple_crc32(&g_state_blob, rd) == saved_crc) {
-            const bool is_v3 = (g_state_blob.v2.v1.version >= 3u && rd == sizeof(SystemStateFile));
-            const bool is_v2 = (g_state_blob.v2.v1.version >= 2u && rd >= sizeof(SystemStateFileV2));
+            const bool is_v4 = (g_state_blob.v3.v2.v1.version >= 4u && rd == sizeof(SystemStateFile));
+            const bool is_v3 = (g_state_blob.v3.v2.v1.version >= 3u && rd >= sizeof(SystemStateFileV3));
+            const bool is_v2 = (g_state_blob.v3.v2.v1.version >= 2u && rd >= sizeof(SystemStateFileV2));
 
-            /* 1. Restore authoritative live Synth, Patch, EQ, Libraries, BPM & Settings from ELZSTAT.BIN */
-            active_engine     = (g_state_blob.v2.v1.active_engine < ENGINE_COUNT) ? g_state_blob.v2.v1.active_engine : ENGINE_SYNTH;
-            tape.bpm          = dsp::clampf(g_state_blob.v2.v1.bpm, 40.0f, 240.0f);
-            metro             = g_state_blob.v2.v1.metro;
-            settings          = g_state_blob.v2.v1.settings;
-            memcpy(engine_patches, g_state_blob.v2.v1.engine_patches, sizeof(g_state_blob.v2.v1.engine_patches));
-            memcpy(engine_eq,      g_state_blob.v2.v1.engine_eq,      sizeof(g_state_blob.v2.v1.engine_eq));
+            /* 1. Restore authoritative live Synth, Patch, EQ, ModFX, Libraries, BPM & Settings from ELZSTAT.BIN */
+            active_engine     = (g_state_blob.v3.v2.v1.active_engine < ENGINE_COUNT) ? g_state_blob.v3.v2.v1.active_engine : ENGINE_SYNTH;
+            tape.bpm          = dsp::clampf(g_state_blob.v3.v2.v1.bpm, 40.0f, 240.0f);
+            metro             = g_state_blob.v3.v2.v1.metro;
+            settings          = g_state_blob.v3.v2.v1.settings;
+            memcpy(engine_patches, g_state_blob.v3.v2.v1.engine_patches, sizeof(g_state_blob.v3.v2.v1.engine_patches));
+            memcpy(engine_eq,      g_state_blob.v3.v2.v1.engine_eq,      sizeof(g_state_blob.v3.v2.v1.engine_eq));
             if (is_v3) {
-                engine_patches[ENGINE_WAVETABLE] = g_state_blob.wt_engine_patch;
+                engine_patches[ENGINE_WAVETABLE] = g_state_blob.v3.wt_engine_patch;
                 engine_patches[ENGINE_WAVETABLE].engine = ENGINE_WAVETABLE;
-                engine_eq[ENGINE_WAVETABLE]      = g_state_blob.wt_engine_eq;
+                engine_eq[ENGINE_WAVETABLE]      = g_state_blob.v3.wt_engine_eq;
             } else {
                 engine_patches[ENGINE_WAVETABLE].init_wavetable_defaults();
                 engine_eq[ENGINE_WAVETABLE] = EqFxParams{};
@@ -887,12 +1068,42 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
                 engine_eq[ENGINE_WAVETABLE].delay_mix  = 0.14f;
                 engine_eq[ENGINE_WAVETABLE].tape_sat   = 0.18f;
             }
-            memcpy(songs,          g_state_blob.v2.v1.songs,          sizeof(songs));
-            memcpy(patches,        g_state_blob.v2.v1.patches,        sizeof(g_state_blob.v2.v1.patches));
-            if (is_v3) {
-                memcpy(patches + LEGACY_MAX_PATCHES, g_state_blob.extra_patches, sizeof(g_state_blob.extra_patches));
+            if (is_v4) {
+                engine_patches[ENGINE_MULTISAMPLE] = g_state_blob.multi_engine_patch;
+                engine_patches[ENGINE_MULTISAMPLE].engine = ENGINE_MULTISAMPLE;
+                engine_eq[ENGINE_MULTISAMPLE]      = g_state_blob.multi_engine_eq;
+                engine_patches[ENGINE_MACRO]       = g_state_blob.macro_engine_patch;
+                engine_patches[ENGINE_MACRO].engine = ENGINE_MACRO;
+                engine_eq[ENGINE_MACRO]            = g_state_blob.macro_engine_eq;
+                memcpy(engine_mod_fx, g_state_blob.engine_mod_fx, sizeof(engine_mod_fx));
             } else {
-                for (int k = LEGACY_MAX_PATCHES; k < MAX_PATCHES; k++) {
+                engine_patches[ENGINE_MULTISAMPLE].init_multisample_defaults();
+                engine_eq[ENGINE_MULTISAMPLE] = EqFxParams{};
+                engine_eq[ENGINE_MULTISAMPLE].reverb_mix = 0.34f;
+                engine_eq[ENGINE_MULTISAMPLE].delay_mix  = 0.12f;
+                engine_eq[ENGINE_MULTISAMPLE].tape_sat   = 0.26f;
+                engine_patches[ENGINE_MACRO].init_macro_defaults();
+                engine_eq[ENGINE_MACRO] = EqFxParams{};
+                engine_eq[ENGINE_MACRO].reverb_mix = 0.30f;
+                engine_eq[ENGINE_MACRO].delay_mix  = 0.16f;
+                engine_eq[ENGINE_MACRO].tape_sat   = 0.20f;
+                for (int e = 0; e < ENGINE_COUNT; e++) engine_mod_fx[e] = ModFxParams{};
+                engine_mod_fx[ENGINE_MULTISAMPLE].type  = MODFX_CHORUS;
+                engine_mod_fx[ENGINE_MULTISAMPLE].rate  = 0.28f;
+                engine_mod_fx[ENGINE_MULTISAMPLE].depth = 0.56f;
+                engine_mod_fx[ENGINE_MULTISAMPLE].mix   = 0.28f;
+                engine_mod_fx[ENGINE_MACRO].type        = MODFX_CHORUS;
+                engine_mod_fx[ENGINE_MACRO].rate        = 0.30f;
+                engine_mod_fx[ENGINE_MACRO].depth       = 0.55f;
+                engine_mod_fx[ENGINE_MACRO].mix         = 0.22f;
+            }
+            memcpy(songs,          g_state_blob.v3.v2.v1.songs,          sizeof(songs));
+            memcpy(patches,        g_state_blob.v3.v2.v1.patches,        sizeof(g_state_blob.v3.v2.v1.patches));
+            for (int k = 0; k < MAX_PATCHES; k++) patch_mod_fx[k] = ModFxParams{};
+            if (is_v3) {
+                memcpy(patches + LEGACY_MAX_PATCHES, g_state_blob.v3.extra_patches, sizeof(g_state_blob.v3.extra_patches));
+            } else {
+                for (int k = LEGACY_MAX_PATCHES; k < V3_MAX_PATCHES; k++) {
                     patches[k].occupied = false;
                     patches[k].is_factory = false;
                     patches[k].has_sample_wav = false;
@@ -902,7 +1113,21 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
                     patches[k].eq = EqFxParams{};
                 }
             }
-            memcpy(samples,        g_state_blob.v2.v1.samples,        sizeof(samples));
+            if (is_v4) {
+                memcpy(patches + V3_MAX_PATCHES, g_state_blob.extra_patches_v4, sizeof(g_state_blob.extra_patches_v4));
+                memcpy(patch_mod_fx, g_state_blob.patch_mod_fx, sizeof(patch_mod_fx));
+            } else {
+                for (int k = V3_MAX_PATCHES; k < MAX_PATCHES; k++) {
+                    patches[k].occupied = false;
+                    patches[k].is_factory = false;
+                    patches[k].has_sample_wav = false;
+                    patches[k].name[0] = '\0';
+                    patches[k].engine = ENGINE_SYNTH;
+                    patches[k].patch.init_default();
+                    patches[k].eq = EqFxParams{};
+                }
+            }
+            memcpy(samples,        g_state_blob.v3.v2.v1.samples,        sizeof(samples));
 
             /* Migrate untouched legacy AUX IN defaults (+35 dB mic boost & monitor OFF -> clean 0 dB stereo Line-In thru!) */
             if (fabsf(settings.aux_in_gain - 0.65f) < 0.005f && !settings.aux_monitor) {
@@ -928,7 +1153,7 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
                 engine_eq[ENGINE_DRUM_SLICER].tape_sat   = 0.22f;
             }
 
-            /* Auto-populate newly added factory presets (80s + Stock Wavetable Slots 8..13) into
+            /* Auto-populate newly added factory presets (80s + Stock Wavetable + Multi + Macro Slots 8..17) into
              * unoccupied slots on existing SD cards without ever overwriting user-saved patches! */
             for (int f = 8; f < NUM_FACTORY_PATCHES; f++) {
                 const char* fname = factory_patch_name(f);
@@ -941,43 +1166,54 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
                     if (dst < 0) {
                         for (int k = 8; k < MAX_PATCHES; k++) if (!patches[k].occupied) { dst = k; break; }
                     }
-                    if (dst >= 0) populate_factory_patch(patches[dst], f);
+                    if (dst >= 0) populate_factory_patch(patches[dst], patch_mod_fx[dst], f);
                 }
             }
 
-            active_patch_idx  = (g_state_blob.v2.v1.active_patch_idx < (uint8_t)MAX_PATCHES &&
-                                 patches[g_state_blob.v2.v1.active_patch_idx].occupied)
-                                ? (int)g_state_blob.v2.v1.active_patch_idx : -1;
-            active_sample_idx = (g_state_blob.v2.v1.active_sample_idx < (uint8_t)MAX_SAMPLES &&
-                                 samples[g_state_blob.v2.v1.active_sample_idx].occupied)
-                                ? (int)g_state_blob.v2.v1.active_sample_idx : 0;
+            active_patch_idx  = (g_state_blob.v3.v2.v1.active_patch_idx < (uint8_t)MAX_PATCHES &&
+                                 patches[g_state_blob.v3.v2.v1.active_patch_idx].occupied)
+                                ? (int)g_state_blob.v3.v2.v1.active_patch_idx : -1;
+            active_sample_idx = (g_state_blob.v3.v2.v1.active_sample_idx < (uint8_t)MAX_SAMPLES &&
+                                 samples[g_state_blob.v3.v2.v1.active_sample_idx].occupied)
+                                ? (int)g_state_blob.v3.v2.v1.active_sample_idx : 0;
 
+            {
+                const uint8_t max_ms = (uint8_t)MultisampleBank::num_instruments();
+                if (engine_patches[ENGINE_MULTISAMPLE].multi_p.inst_idx >= max_ms) {
+                    engine_patches[ENGINE_MULTISAMPLE].multi_p.inst_idx = 0u;
+                }
+                if (engine_patches[ENGINE_MACRO].macro_p.machine >= (uint8_t)MACRO_MACHINE_COUNT) {
+                    engine_patches[ENGINE_MACRO].macro_p.machine = 0u;
+                }
+            }
             patch        = engine_patches[active_engine];
             patch.engine = active_engine;
             eq_fx        = engine_eq[active_engine];
+            mod_fx       = engine_mod_fx[active_engine];
             align_wt_indices_for_loaded_bank(engine_patches, patch, active_engine, patches);
             elz_hw_set_aux_gain(settings.aux_in_gain);
             last_hw_aux_gain_ = settings.aux_in_gain;
 
             /* Capture flags & v2 session UI/state BEFORE loading project/sample files */
-            const bool want_live_smp      = (g_state_blob.v2.v1.has_live_sample_wav != 0u);
-            const bool want_auto_ws       = is_v2 && (g_state_blob.v2.has_auto_workspace != 0u);
-            const bool saved_patch_dirty  = is_v2 && (g_state_blob.v2.patch_dirty != 0u);
-            const bool saved_sample_dirty = is_v2 && (g_state_blob.v2.sample_dirty != 0u);
+            const bool want_live_smp      = (g_state_blob.v3.v2.v1.has_live_sample_wav != 0u);
+            const bool want_auto_ws       = is_v2 && (g_state_blob.v3.v2.has_auto_workspace != 0u);
+            const bool saved_patch_dirty  = is_v2 && (g_state_blob.v3.v2.patch_dirty != 0u);
+            const bool saved_sample_dirty = is_v2 && (g_state_blob.v3.v2.sample_dirty != 0u);
             if (is_v2) {
-                octave         = (int8_t)dsp::clampi((int)g_state_blob.v2.octave, -2, 2);
-                active_view    = (g_state_blob.v2.active_view < VIEW_COUNT) ? (ViewId)g_state_blob.v2.active_view : VIEW_TAPE;
-                selected_layer = (uint8_t)(g_state_blob.v2.selected_layer % SYNTH_NUM_LAYERS);
-                mod_tab        = (uint8_t)(g_state_blob.v2.mod_tab % 3u);
-                eq_tab         = (uint8_t)(g_state_blob.v2.eq_tab % 3u);
-                mem_tab        = (uint8_t)(g_state_blob.v2.mem_tab % 3u);
-                sample_src     = (uint8_t)(g_state_blob.v2.sample_src & 1u);
+                octave         = (int8_t)dsp::clampi((int)g_state_blob.v3.v2.octave, -2, 2);
+                active_view    = (g_state_blob.v3.v2.active_view < VIEW_COUNT) ? (ViewId)g_state_blob.v3.v2.active_view : VIEW_TAPE;
+                selected_layer = (uint8_t)(g_state_blob.v3.v2.selected_layer % SYNTH_NUM_LAYERS);
+                mod_tab        = (uint8_t)(g_state_blob.v3.v2.mod_tab % 3u);
+                eq_tab         = (uint8_t)(g_state_blob.v3.v2.eq_tab % 4u);
+                mem_tab        = (uint8_t)(g_state_blob.v3.v2.mem_tab % 3u);
+                sample_src     = (uint8_t)(g_state_blob.v3.v2.sample_src & 1u);
             }
 
-            /* 2. Restore active project's Tape & Sequencer WITHOUT clobbering ELZSTAT.BIN's live Patch/EQ/BPM! */
-            int loaded_song = (g_state_blob.v2.v1.active_song_idx < (uint8_t)MAX_SONGS &&
-                               songs[g_state_blob.v2.v1.active_song_idx].occupied)
-                              ? (int)g_state_blob.v2.v1.active_song_idx : -1;
+            /* 2. Restore active project's Tape & Sequencer WITHOUT clobbering ELZSTAT.BIN's live Patch/EQ/ModFX/BPM! */
+            if (stage_cb) stage_cb("LOADING PROJECT", 86);
+            int loaded_song = (g_state_blob.v3.v2.v1.active_song_idx < (uint8_t)MAX_SONGS &&
+                               songs[g_state_blob.v3.v2.v1.active_song_idx].occupied)
+                              ? (int)g_state_blob.v3.v2.v1.active_song_idx : -1;
             if (loaded_song < 0) {
                 for (int i = 0; i < MAX_SONGS; i++) {
                     if (songs[i].occupied) { loaded_song = i; break; }
@@ -998,32 +1234,48 @@ bool GrooveboxApp::mount_and_load_sd(elz_wt_progress_cb_t progress_cb) {
             /* 3. Restore active sample audio (live recording -> named sample slot -> saved patch sample -> factory kit) */
             restore_active_sample_audio(want_live_smp);
 
+            /* 4. If booting directly into Multisampler, ensure selected built-in or SD instrument is loaded into RAM */
+            if (active_engine == ENGINE_MULTISAMPLE) {
+                (void)MultisampleBank::select_instrument((int)patch.multi_p.inst_idx, g_sd_xfer_buf, SD_XFER_CAP);
+                sync_mlt_layer_mode();
+            }
+
             patch_dirty   = saved_patch_dirty;
             sample_dirty  = saved_sample_dirty;
             project_dirty = false;
             proj_mode     = (active_song_idx >= 0) ? 0u : 1u;
+            if (stage_cb) stage_cb("READY", 100);
             return true;
         }
     }
+    if (stage_cb) stage_cb("READY", 100);
     return false;
 }
 
 bool GrooveboxApp::save_system_state() {
     if (!sd_ready) sd_ready = (elz_sd_mount() == 0);
     if (!sd_ready) return false;
+    /* Auto-save unsaved live multisample draft to SD (TMPDRAFT) so power-off NEVER loses live multi work! */
+    if (MultisampleBank::has_live_edits() && MultisampleBank::active_zone_count() > 0) {
+        int ds = MultisampleBank::save_live_draft(g_sd_xfer_buf, SD_XFER_CAP, true);
+        if (ds >= 0) {
+            if (active_engine == ENGINE_MULTISAMPLE) patch.multi_p.inst_idx = (uint8_t)ds;
+            engine_patches[ENGINE_MULTISAMPLE].multi_p.inst_idx = (uint8_t)ds;
+        }
+    }
     sync_active_engine_rig();
 
     SystemStateFile& g_state_blob = *reinterpret_cast<SystemStateFile*>(g_state_raw);
     memset(g_state_raw, 0, sizeof(SystemStateFile));
-    g_state_blob.v2.v1.magic             = STATE_MAGIC;
-    g_state_blob.v2.v1.version           = 3u;
-    g_state_blob.v2.v1.active_engine     = active_engine;
-    g_state_blob.v2.v1.active_song_idx   = (active_song_idx >= 0 && active_song_idx < MAX_SONGS)
-                                         ? (uint8_t)active_song_idx : 0xFFu;
-    g_state_blob.v2.v1.active_patch_idx  = (active_patch_idx >= 0 && active_patch_idx < MAX_PATCHES)
-                                         ? (uint8_t)active_patch_idx : 0xFFu;
-    g_state_blob.v2.v1.active_sample_idx = (active_sample_idx >= 0 && active_sample_idx < MAX_SAMPLES)
-                                         ? (uint8_t)active_sample_idx : 0u;
+    g_state_blob.v3.v2.v1.magic             = STATE_MAGIC;
+    g_state_blob.v3.v2.v1.version           = 4u;
+    g_state_blob.v3.v2.v1.active_engine     = active_engine;
+    g_state_blob.v3.v2.v1.active_song_idx   = (active_song_idx >= 0 && active_song_idx < MAX_SONGS)
+                                            ? (uint8_t)active_song_idx : 0xFFu;
+    g_state_blob.v3.v2.v1.active_patch_idx  = (active_patch_idx >= 0 && active_patch_idx < MAX_PATCHES)
+                                            ? (uint8_t)active_patch_idx : 0xFFu;
+    g_state_blob.v3.v2.v1.active_sample_idx = (active_sample_idx >= 0 && active_sample_idx < MAX_SAMPLES)
+                                            ? (uint8_t)active_sample_idx : 0u;
     /* Auto-save live recorded sample audio (ELZLIVE.WAV) whenever user recorded/modified a sample! */
     bool live_saved = false;
     if ((sample_dirty || has_live_sample) && sound.sample_buf().length > 64u) {
@@ -1032,35 +1284,44 @@ bool GrooveboxApp::save_system_state() {
             has_live_sample = true;
         }
     }
-    g_state_blob.v2.v1.has_live_sample_wav = live_saved ? 1u : 0u;
-    g_state_blob.v2.v1.bpm                 = tape.bpm;
-    g_state_blob.v2.v1.metro               = metro;
-    g_state_blob.v2.v1.settings            = settings;
-    memcpy(g_state_blob.v2.v1.engine_patches, engine_patches, sizeof(g_state_blob.v2.v1.engine_patches));
-    memcpy(g_state_blob.v2.v1.engine_eq,      engine_eq,      sizeof(g_state_blob.v2.v1.engine_eq));
-    memcpy(g_state_blob.v2.v1.songs,          songs,          sizeof(songs));
-    memcpy(g_state_blob.v2.v1.patches,        patches,        sizeof(g_state_blob.v2.v1.patches));
-    memcpy(g_state_blob.v2.v1.samples,        samples,        sizeof(samples));
+    g_state_blob.v3.v2.v1.has_live_sample_wav = live_saved ? 1u : 0u;
+    g_state_blob.v3.v2.v1.bpm                 = tape.bpm;
+    g_state_blob.v3.v2.v1.metro               = metro;
+    g_state_blob.v3.v2.v1.settings            = settings;
+    memcpy(g_state_blob.v3.v2.v1.engine_patches, engine_patches, sizeof(g_state_blob.v3.v2.v1.engine_patches));
+    memcpy(g_state_blob.v3.v2.v1.engine_eq,      engine_eq,      sizeof(g_state_blob.v3.v2.v1.engine_eq));
+    memcpy(g_state_blob.v3.v2.v1.songs,          songs,          sizeof(songs));
+    memcpy(g_state_blob.v3.v2.v1.patches,        patches,        sizeof(g_state_blob.v3.v2.v1.patches));
+    memcpy(g_state_blob.v3.v2.v1.samples,        samples,        sizeof(samples));
 
     /* v2 full session restore fields */
-    g_state_blob.v2.octave             = octave;
-    g_state_blob.v2.active_view        = (uint8_t)active_view;
-    g_state_blob.v2.selected_layer     = selected_layer;
-    g_state_blob.v2.mod_tab            = mod_tab;
-    g_state_blob.v2.eq_tab             = eq_tab;
-    g_state_blob.v2.mem_tab            = mem_tab;
-    g_state_blob.v2.sample_src         = sample_src;
-    g_state_blob.v2.patch_dirty        = patch_dirty ? 1u : 0u;
-    g_state_blob.v2.sample_dirty       = sample_dirty ? 1u : 0u;
-    g_state_blob.v2.has_auto_workspace = has_auto_workspace ? 1u : 0u;
+    g_state_blob.v3.v2.octave             = octave;
+    g_state_blob.v3.v2.active_view        = (uint8_t)active_view;
+    g_state_blob.v3.v2.selected_layer     = selected_layer;
+    g_state_blob.v3.v2.mod_tab            = mod_tab;
+    g_state_blob.v3.v2.eq_tab             = eq_tab;
+    g_state_blob.v3.v2.mem_tab            = mem_tab;
+    g_state_blob.v3.v2.sample_src         = sample_src;
+    g_state_blob.v3.v2.patch_dirty        = patch_dirty ? 1u : 0u;
+    g_state_blob.v3.v2.sample_dirty       = sample_dirty ? 1u : 0u;
+    g_state_blob.v3.v2.has_auto_workspace = has_auto_workspace ? 1u : 0u;
 
-    /* v3 Wavetable Engine rig + extra patch slots */
-    g_state_blob.wt_engine_patch       = engine_patches[ENGINE_WAVETABLE];
-    g_state_blob.wt_engine_eq          = engine_eq[ENGINE_WAVETABLE];
-    memcpy(g_state_blob.extra_patches, patches + LEGACY_MAX_PATCHES, sizeof(g_state_blob.extra_patches));
+    /* v3 Wavetable Engine rig + v3 extra patch slots (14..17) */
+    g_state_blob.v3.wt_engine_patch       = engine_patches[ENGINE_WAVETABLE];
+    g_state_blob.v3.wt_engine_eq          = engine_eq[ENGINE_WAVETABLE];
+    memcpy(g_state_blob.v3.extra_patches, patches + LEGACY_MAX_PATCHES, sizeof(g_state_blob.v3.extra_patches));
 
-    g_state_blob.v2.v1.crc32 = 0u;
-    g_state_blob.v2.v1.crc32 = simple_crc32(&g_state_blob, sizeof(g_state_blob));
+    /* v4 Multisampler + Macro Engine rigs + Expanded Mod FX Bus + v4 extra patch slots (18..23) */
+    g_state_blob.multi_engine_patch       = engine_patches[ENGINE_MULTISAMPLE];
+    g_state_blob.multi_engine_eq          = engine_eq[ENGINE_MULTISAMPLE];
+    g_state_blob.macro_engine_patch       = engine_patches[ENGINE_MACRO];
+    g_state_blob.macro_engine_eq          = engine_eq[ENGINE_MACRO];
+    memcpy(g_state_blob.engine_mod_fx,    engine_mod_fx,              sizeof(g_state_blob.engine_mod_fx));
+    memcpy(g_state_blob.extra_patches_v4, patches + V3_MAX_PATCHES,   sizeof(g_state_blob.extra_patches_v4));
+    memcpy(g_state_blob.patch_mod_fx,     patch_mod_fx,               sizeof(g_state_blob.patch_mod_fx));
+
+    g_state_blob.v3.v2.v1.crc32 = 0u;
+    g_state_blob.v3.v2.v1.crc32 = simple_crc32(&g_state_blob, sizeof(g_state_blob));
 
     return (elz_sd_write_file("ELZSTAT BIN", &g_state_blob, sizeof(g_state_blob)) == 0);
 }
@@ -1080,6 +1341,10 @@ bool GrooveboxApp::save_session_for_shutdown() {
         sound.sample_buf().normalize_recorded();
         sample_dirty = true;
         has_live_sample = true;
+    }
+    if (MultisampleBank::is_live_recording()) {
+        (void)MultisampleBank::stop_live_rec();
+        if (tape_started_by_mlt) { tape.playing = false; tape_started_by_mlt = false; }
     }
 
     sync_active_engine_rig();
@@ -1422,6 +1687,7 @@ bool GrooveboxApp::save_current_patch_to(int slot, const char* title) {
     patches[slot].engine     = active_engine;
     patches[slot].patch      = patch;
     patches[slot].eq         = eq_fx;
+    patch_mod_fx[slot]       = mod_fx;
     copy_str(patches[slot].name, 16, (title && title[0]) ? title : "USER PATCH");
     active_patch_idx = slot;
     patch_dirty = false;
@@ -1435,8 +1701,16 @@ void GrooveboxApp::load_patch_slot(int slot) {
     patch         = patches[slot].patch;
     patch.engine  = active_engine;
     eq_fx         = patches[slot].eq;
+    mod_fx        = patch_mod_fx[slot];
+    if (active_engine == ENGINE_MULTISAMPLE && patch.multi_p.inst_idx >= (uint8_t)MultisampleBank::num_instruments()) {
+        patch.multi_p.inst_idx = 0u;
+    }
+    if (active_engine == ENGINE_MACRO && patch.macro_p.machine >= (uint8_t)MACRO_MACHINE_COUNT) {
+        patch.macro_p.machine = 0u;
+    }
     engine_patches[active_engine] = patch;
     engine_eq[active_engine]      = eq_fx;
+    engine_mod_fx[active_engine]  = mod_fx;
 
     /* Restore sample audio owned by sample-dependent patches (SMP / DRM)! */
     if (active_engine == ENGINE_SAMPLER || active_engine == ENGINE_DRUM_SLICER) {
@@ -1468,6 +1742,10 @@ void GrooveboxApp::load_patch_slot(int slot) {
     patch_dirty = false;
     note_q_.push(NoteEvent{CMD_ALL_NOTES_OFF, 0u, 0u, 0u});
     note_q_.push(NoteEvent{CMD_FX_CLEAR, 0u, 0u, 0u});
+    if (active_engine == ENGINE_MULTISAMPLE) {
+        (void)MultisampleBank::select_instrument((int)patch.multi_p.inst_idx, g_sd_xfer_buf, SD_XFER_CAP);
+        sync_mlt_layer_mode();
+    }
 }
 
 bool GrooveboxApp::delete_patch_slot(int slot) {
@@ -1480,6 +1758,7 @@ bool GrooveboxApp::delete_patch_slot(int slot) {
     }
     patches[slot].occupied = false;
     patches[slot].name[0]  = '\0';
+    patch_mod_fx[slot]     = ModFxParams{};
     if (slot == active_patch_idx) active_patch_idx = -1;
     (void)save_system_state();
     return true;
@@ -1603,6 +1882,17 @@ void GrooveboxApp::commit_name_editor() {
             (void)load_sample_slot(pending_load_idx);
             pending_load_idx = -1;
         }
+    } else if (name_kind == NAME_MULTISAMPLE_SAVE) {
+        if (!sd_ready) sd_ready = (elz_sd_mount() == 0);
+        if (sd_ready) {
+            int saved_idx = MultisampleBank::save_active_to_sd(name_buf, g_sd_xfer_buf, SD_XFER_CAP);
+            if (saved_idx >= 0 && saved_idx < MultisampleBank::num_instruments()) {
+                patch.multi_p.inst_idx = (uint8_t)saved_idx;
+                engine_patches[ENGINE_MULTISAMPLE].multi_p.inst_idx = (uint8_t)saved_idx;
+                patch_dirty = true;
+                (void)save_system_state();
+            }
+        }
     }
     name_kind = NAME_NONE;
     active_popup = POPUP_NONE;
@@ -1610,14 +1900,51 @@ void GrooveboxApp::commit_name_editor() {
 
 void GrooveboxApp::switch_engine(EngineType next_eng) {
     if (next_eng >= ENGINE_COUNT || next_eng == active_engine) return;
+    /* Auto-preserve any live multisample work before leaving MLT so accidental TYPE turns NEVER lose work! */
+    if (active_engine == ENGINE_MULTISAMPLE) {
+        if (MultisampleBank::is_live_recording()) {
+            if (tape_started_by_mlt) { tape.playing = false; tape_started_by_mlt = false; }
+            (void)MultisampleBank::stop_live_rec();
+        }
+        if (MultisampleBank::has_live_edits() && MultisampleBank::active_zone_count() > 0) {
+            int ds = MultisampleBank::save_live_draft(g_sd_xfer_buf, SD_XFER_CAP, sd_ready);
+            if (ds >= 0) patch.multi_p.inst_idx = (uint8_t)ds;
+        }
+    }
     engine_patches[active_engine] = patch;
     engine_eq[active_engine]      = eq_fx;
+    engine_mod_fx[active_engine]  = mod_fx;
     active_engine = next_eng;
     patch = engine_patches[active_engine];
     patch.engine = active_engine;
-    eq_fx = engine_eq[active_engine];
+    eq_fx  = engine_eq[active_engine];
+    mod_fx = engine_mod_fx[active_engine];
     note_q_.push(NoteEvent{CMD_ALL_NOTES_OFF, 0u, 0u, 0u});
     note_q_.push(NoteEvent{CMD_FX_CLEAR, 0u, 0u, 0u});
+    if (active_engine == ENGINE_MULTISAMPLE) {
+        if (MultisampleBank::is_live_workspace() && MultisampleBank::has_live_edits()) {
+            /* Keep active live workspace & armed zones 100% untouched on return! */
+            int ds = MultisampleBank::draft_instrument_idx();
+            if (ds >= 0) patch.multi_p.inst_idx = (uint8_t)ds;
+        } else {
+            if (patch.multi_p.inst_idx >= (uint8_t)MultisampleBank::num_instruments()) {
+                patch.multi_p.inst_idx = 0u;
+            }
+            if (MultisampleBank::active_instrument() != (int)patch.multi_p.inst_idx) {
+                (void)MultisampleBank::select_instrument((int)patch.multi_p.inst_idx, g_sd_xfer_buf, SD_XFER_CAP);
+            }
+        }
+        sync_mlt_layer_mode();
+    }
+}
+
+void GrooveboxApp::sync_mlt_layer_mode() {
+    int kc = MultisampleBank::active_key_layer_count();
+    if (kc >= 1) {
+        mlt_rec_layer = (uint8_t)((kc > 4) ? 4 : kc);
+    } else if (mlt_rec_layer < 1u || mlt_rec_layer > 4u) {
+        mlt_rec_layer = 1u;
+    }
 }
 
 void GrooveboxApp::show_toast(const char* /*msg*/, uint32_t /*now_ms*/, uint32_t /*duration_ms*/) {
@@ -1642,6 +1969,9 @@ void GrooveboxApp::key_event(int key_idx, bool is_down, uint8_t velocity) {
         last_key_vel = eff_vel;
         if (patch.engine == ENGINE_DRUM_SLICER) {
             patch.sampler_p.selected_slice = (uint8_t)key_idx;
+        } else if (patch.engine == ENGINE_MULTISAMPLE) {
+            mlt_target_note = (uint8_t)midi_note;
+            mlt_target_vel  = eff_vel;
         }
         /* Zero-latency hold-to-record: if user is holding Track 1..4 on TAPE and plays a key, start recording IMMEDIATELY! */
         if (active_view == VIEW_TAPE && !tape.recording && !tape.countin_active &&
@@ -1699,6 +2029,9 @@ void GrooveboxApp::midi_rx_message(uint8_t status, uint8_t d1, uint8_t d2) {
             if (sl < 0) sl = ((sl % 12) + 12) % 12;
             else if (sl >= NUM_KEYS) sl = sl % NUM_KEYS;
             patch.sampler_p.selected_slice = (uint8_t)sl;
+        } else if (patch.engine == ENGINE_MULTISAMPLE) {
+            mlt_target_note = (uint8_t)midi_note;
+            mlt_target_vel  = eff_vel;
         }
         /* Support zero-latency hold-to-record on TAPE from external MIDI controllers too! */
         if (active_view == VIEW_TAPE && !tape.recording && !tape.countin_active &&
@@ -1762,7 +2095,7 @@ static int step_wt_table_index(int cur, int dir, bool fn_jump) {
     if (!fn_jump) {
         return (cur + d + nt) % nt;
     }
-    /* FN + Knob: jump cleanly between bank starts (Sonicware / Waldorf / User Serum), or +/-8 inside User bank */
+    /* FN + Knob: jump cleanly between bank starts (Sonicware / Waldorf / User Serum), or +/-16 inside User bank */
     int stops[3];
     int ns = 0;
     stops[ns++] = 0;
@@ -1772,14 +2105,28 @@ static int step_wt_table_index(int cur, int dir, bool fn_jump) {
     if (us > 0 && us < nt && us != ws) stops[ns++] = us;
 
     if (d > 0) {
-        if (us > 0 && cur >= us && cur + 8 < nt) return cur + 8;
+        if (us > 0 && cur >= us && cur + 16 < nt) return cur + 16;
         for (int i = 0; i < ns; i++) if (stops[i] > cur) return stops[i];
         return 0;
     } else {
-        if (us > 0 && cur > us) return (cur - 8 > us) ? (cur - 8) : us;
+        if (us > 0 && cur > us) return (cur - 16 > us) ? (cur - 16) : us;
         for (int i = ns - 1; i >= 0; i--) if (stops[i] < cur) return stops[i];
         return stops[ns - 1];
     }
+}
+
+static int step_ms_inst_index(int cur, int dir, bool fn_jump) {
+    const int n = MultisampleBank::num_instruments();
+    if (n <= 1) return 0;
+    const int d = (dir > 0) ? 1 : -1;
+    if (!fn_jump) {
+        return (cur + d + n) % n;
+    }
+    /* FN + A: Jump cleanly between Built-in studio bank (0) and SD user bank (3) */
+    if (n > MS_BUILTIN_INSTS) {
+        return (cur < MS_BUILTIN_INSTS) ? MS_BUILTIN_INSTS : 0;
+    }
+    return (cur + d + n) % n;
 }
 
 void GrooveboxApp::handle_plus_minus(int dir, uint32_t /*now_ms*/) {
@@ -1817,7 +2164,13 @@ void GrooveboxApp::handle_plus_minus(int dir, uint32_t /*now_ms*/) {
                 int s = dsp::clampi((int)patch.sampler_p.selected_slice + dir, 0, NUM_KEYS - 1);
                 patch.sampler_p.selected_slice = (uint8_t)s;
             } else if (patch.engine == ENGINE_WAVETABLE) {
-                patch.wt_p.table_b = (uint8_t)step_wt_table_index((int)patch.wt_p.table_b, dir, fn_held);
+                patch.wt_p.set_table_b(step_wt_table_index(patch.wt_p.get_table_b(), dir, fn_held));
+                patch_dirty = true;
+            } else if (patch.engine == ENGINE_MULTISAMPLE) {
+                patch.multi_p.vel_xfade = (uint8_t)(patch.multi_p.vel_xfade ^ 1u);
+                patch_dirty = true;
+            } else if (patch.engine == ENGINE_MACRO) {
+                patch.macro_p.machine = (uint8_t)(((int)patch.macro_p.machine + dir + (int)MACRO_MACHINE_COUNT) % (int)MACRO_MACHINE_COUNT);
                 patch_dirty = true;
             }
             break;
@@ -1829,7 +2182,7 @@ void GrooveboxApp::handle_plus_minus(int dir, uint32_t /*now_ms*/) {
             patch_dirty = true;
             break;
         case VIEW_EQ_FX:
-            eq_tab = (uint8_t)((eq_tab + dir + 3) % 3);
+            eq_tab = (uint8_t)((eq_tab + dir + 4) % 4);
             break;
         case VIEW_TAPE: {
             TapeClip* c = tape.active_clip();
@@ -1879,6 +2232,7 @@ void GrooveboxApp::handle_plus_minus(int dir, uint32_t /*now_ms*/) {
 
 void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
     if (delta == 0) return;
+    if (fn_held && !(active_view == VIEW_TAPE && enc == 4)) fn_combo_used = true;
     const float fine = fn_held ? 0.25f : 1.0f;
     const float step = (float)delta * 0.03f * fine;
 
@@ -1939,11 +2293,55 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
                 patch_dirty = true;
             } else if (patch.engine == ENGINE_WAVETABLE) {
                 if (enc == 0) {
-                    patch.wt_p.table_a = (uint8_t)step_wt_table_index((int)patch.wt_p.table_a, delta, fn_held);
+                    patch.wt_p.set_table_a(step_wt_table_index(patch.wt_p.get_table_a(), delta, fn_held));
                 }
                 if (enc == 1) patch.wt_p.pos_a     = dsp::clampf(patch.wt_p.pos_a     + step, 0.0f, 1.0f);
                 if (enc == 2) patch.wt_p.detune    = dsp::clampf(patch.wt_p.detune    + step, 0.0f, 1.0f);
                 if (enc == 3) patch.wt_p.sub_level = dsp::clampf(patch.wt_p.sub_level + step, 0.0f, 1.0f);
+                patch_dirty = true;
+            } else if (patch.engine == ENGINE_MULTISAMPLE) {
+                if (enc == 0) {
+                    /* Auto-save temporary live draft BEFORE switching INST so accidental knob bumps NEVER lose work! */
+                    if (MultisampleBank::is_live_recording()) {
+                        if (tape_started_by_mlt) { tape.playing = false; tape_started_by_mlt = false; }
+                        (void)MultisampleBank::stop_live_rec();
+                    }
+                    if (MultisampleBank::has_live_edits() && MultisampleBank::active_zone_count() > 0) {
+                        bool was_empty_slot = MultisampleBank::is_empty_instrument((int)patch.multi_p.inst_idx);
+                        int ds = MultisampleBank::save_live_draft(g_sd_xfer_buf, SD_XFER_CAP, sd_ready);
+                        if (was_empty_slot && ds >= 0) patch.multi_p.inst_idx = (uint8_t)ds;
+                    }
+                    uint8_t nxt = (uint8_t)step_ms_inst_index((int)patch.multi_p.inst_idx, delta, fn_held);
+                    if (nxt != patch.multi_p.inst_idx || MultisampleBank::active_instrument() != (int)nxt) {
+                        patch.multi_p.inst_idx = nxt;
+                        note_q_.push(NoteEvent{CMD_ALL_NOTES_OFF, 0u, 0u, 0u});
+                        (void)MultisampleBank::select_instrument((int)nxt, g_sd_xfer_buf, SD_XFER_CAP);
+                        sync_mlt_layer_mode();
+                    }
+                    patch_dirty = true;
+                } else if (enc == 1) {
+                    patch.multi_p.vel_bias = dsp::clampf(patch.multi_p.vel_bias + step * 1.4f, -1.0f, 1.0f);
+                    patch_dirty = true;
+                } else if (enc == 2) {
+                    patch.multi_p.drift_warmth = dsp::clampf(patch.multi_p.drift_warmth + step, 0.0f, 1.0f);
+                    patch_dirty = true;
+                } else if (enc == 3) {
+                    /* Knob D (Violet): scroll bottom cutoff (lo_vel) of highlighted zone (works in 1Z..4Z!) */
+                    int vdelta = delta * (fn_held ? 1 : 3);
+                    if (MultisampleBank::adjust_active_zone_floor(vdelta)) {
+                        if (MultisampleBank::is_empty_instrument((int)patch.multi_p.inst_idx) &&
+                            MultisampleBank::draft_instrument_idx() >= 0) {
+                            patch.multi_p.inst_idx = (uint8_t)MultisampleBank::draft_instrument_idx();
+                        }
+                    }
+                }
+            } else if (patch.engine == ENGINE_MACRO) {
+                if (enc == 0) {
+                    patch.macro_p.machine = (uint8_t)(((int)patch.macro_p.machine + (delta > 0 ? 1 : -1) + (int)MACRO_MACHINE_COUNT) % (int)MACRO_MACHINE_COUNT);
+                }
+                if (enc == 1) patch.macro_p.harmonics = dsp::clampf(patch.macro_p.harmonics + step, 0.0f, 1.0f);
+                if (enc == 2) patch.macro_p.timbre    = dsp::clampf(patch.macro_p.timbre    + step, 0.0f, 1.0f);
+                if (enc == 3) patch.macro_p.morph     = dsp::clampf(patch.macro_p.morph     + step, 0.0f, 1.0f);
                 patch_dirty = true;
             } else if (patch.engine == ENGINE_SAMPLER) {
                 if (enc == 0) patch.sampler_p.start01 = dsp::clampf(patch.sampler_p.start01 + step * 0.5f, 0.0f, patch.sampler_p.end01 - 0.02f);
@@ -1991,7 +2389,7 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
                 }
             } else if (patch.engine == ENGINE_WAVETABLE) {
                 if (enc == 4 || enc == 0) {
-                    patch.wt_p.table_b = (uint8_t)step_wt_table_index((int)patch.wt_p.table_b, delta, fn_held);
+                    patch.wt_p.set_table_b(step_wt_table_index(patch.wt_p.get_table_b(), delta, fn_held));
                 } else if (enc == 1) {
                     patch.wt_p.pos_b = dsp::clampf(patch.wt_p.pos_b + step, 0.0f, 1.0f);
                 } else if (enc == 2) {
@@ -1999,6 +2397,32 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
                 } else if (enc == 3) {
                     if (fn_held) patch.wt_p.octave = (int8_t)dsp::clampi((int)patch.wt_p.octave + (delta > 0 ? 1 : -1), -2, 2);
                     else         patch.wt_p.warp   = dsp::clampf(patch.wt_p.warp + step, 0.0f, 1.0f);
+                }
+                patch_dirty = true;
+            } else if (patch.engine == ENGINE_MULTISAMPLE) {
+                if (enc == 4 || enc == 0) {
+                    patch.multi_p.vel_xfade = (delta > 0) ? 1u : 0u;
+                } else if (enc == 1) {
+                    patch.multi_p.start_offset = dsp::clampf(patch.multi_p.start_offset + step * 0.4f, 0.0f, 0.45f);
+                } else if (enc == 2) {
+                    if (fn_held) patch.multi_p.octave    = (int8_t)dsp::clampi((int)patch.multi_p.octave + (delta > 0 ? 1 : -1), -2, 2);
+                    else         patch.multi_p.tune_semi = dsp::clampf(patch.multi_p.tune_semi + delta * (fn_held ? 0.1f : 0.5f), -12.0f, 12.0f);
+                } else if (enc == 3) {
+                    patch.multi_p.loop_mode = (uint8_t)(((int)patch.multi_p.loop_mode + (delta > 0 ? 1 : -1) + 3) % 3);
+                }
+                patch_dirty = true;
+            } else if (patch.engine == ENGINE_MACRO) {
+                if (enc == 4) {
+                    patch.macro_p.machine = (uint8_t)(((int)patch.macro_p.machine + (delta > 0 ? 1 : -1) + (int)MACRO_MACHINE_COUNT) % (int)MACRO_MACHINE_COUNT);
+                } else if (enc == 0) {
+                    patch.macro_p.aux_sub = dsp::clampf(patch.macro_p.aux_sub + step, 0.0f, 1.0f);
+                } else if (enc == 1) {
+                    if (fn_held) patch.macro_p.semi   = (int8_t)dsp::clampi((int)patch.macro_p.semi + delta, -12, 12);
+                    else         patch.macro_p.octave = (int8_t)dsp::clampi((int)patch.macro_p.octave + (delta > 0 ? 1 : -1), -2, 2);
+                } else if (enc == 2) {
+                    patch.macro_p.spread = dsp::clampf(patch.macro_p.spread + step, 0.0f, 1.0f);
+                } else if (enc == 3) {
+                    patch.macro_p.color  = dsp::clampf(patch.macro_p.color  + step, 0.0f, 1.0f);
                 }
                 patch_dirty = true;
             } else {
@@ -2062,7 +2486,7 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
 
         case VIEW_EQ_FX:
             if (enc == 4) {
-                eq_tab = (uint8_t)((eq_tab + (delta > 0 ? 1 : 2)) % 3);
+                eq_tab = (uint8_t)((eq_tab + (delta > 0 ? 1 : 3)) % 4);
             } else if (eq_tab == 0) {
                 if (enc == 0) eq_fx.eq_low_db  = dsp::clampf(eq_fx.eq_low_db  + delta * 0.5f, -12.0f, 12.0f);
                 if (enc == 1) eq_fx.eq_mid_db  = dsp::clampf(eq_fx.eq_mid_db  + delta * 0.5f, -12.0f, 12.0f);
@@ -2075,11 +2499,17 @@ void GrooveboxApp::handle_encoder(int enc, int delta, uint32_t /*now_ms*/) {
                 if (enc == 2) eq_fx.delay_fb   = dsp::clampf(eq_fx.delay_fb   + step, 0.0f, 0.86f);
                 if (enc == 3) eq_fx.tape_sat   = dsp::clampf(eq_fx.tape_sat   + step, 0.0f, 1.0f);
                 patch_dirty = true;
-            } else {
+            } else if (eq_tab == 2) {
                 if (enc == 0) eq_fx.reverb_mix  = dsp::clampf(eq_fx.reverb_mix  + step, 0.0f, 0.85f);
                 if (enc == 1) eq_fx.reverb_size = dsp::clampf(eq_fx.reverb_size + step, 0.0f, 1.0f);
                 if (enc == 2) eq_fx.tape_sat    = dsp::clampf(eq_fx.tape_sat    + step, 0.0f, 1.0f);
                 if (enc == 3) patch.master_gain = dsp::clampf(patch.master_gain + step, 0.1f, 1.0f);
+                patch_dirty = true;
+            } else {
+                if (enc == 0) mod_fx.type  = (ModFxType)(((int)mod_fx.type + (delta > 0 ? 1 : -1) + (int)MODFX_COUNT) % (int)MODFX_COUNT);
+                if (enc == 1) mod_fx.rate  = dsp::clampf(mod_fx.rate  + step, 0.0f, 1.0f);
+                if (enc == 2) mod_fx.depth = dsp::clampf(mod_fx.depth + step, 0.0f, 1.0f);
+                if (enc == 3) mod_fx.mix   = dsp::clampf(mod_fx.mix   + step, 0.0f, 1.0f);
                 patch_dirty = true;
             }
             break;
@@ -2193,6 +2623,11 @@ void GrooveboxApp::tick(const InputFrame& in) {
         last_hw_aux_gain_ = settings.aux_in_gain;
     }
 
+    /* Keep MLT Y-layer badge cleanly synced whenever player lands on a key column with a different layer count */
+    if (patch.engine == ENGINE_MULTISAMPLE && !MultisampleBank::is_live_recording()) {
+        sync_mlt_layer_mode();
+    }
+
     /* ---------- MODAL INTERCEPTION (Name Editor, Unsaved Prompt, Delete Confirm) ---------- */
     if (active_popup == POPUP_NAME_EDITOR) {
         if (pressed(BTN_REC))  { commit_name_editor(); return; }
@@ -2242,6 +2677,24 @@ void GrooveboxApp::tick(const InputFrame& in) {
             }
             return;
         }
+        return;
+    }
+
+    if (active_popup == POPUP_CREDITS) {
+        if (pressed(BTN_REC) || pressed(BTN_CLR) || pressed(BTN_VIEW_5) || pressed(BTN_MENU)) {
+            active_popup = POPUP_NONE;
+            return;
+        }
+        /* Allow any other navigation button to dismiss Credits and switch straight to that view */
+        if (pressed(BTN_VIEW_1)) { active_view = VIEW_ENGINE; active_popup = POPUP_NONE; return; }
+        if (pressed(BTN_VIEW_2)) { active_view = VIEW_LAYERS; active_popup = POPUP_NONE; return; }
+        if (pressed(BTN_VIEW_3)) { active_view = VIEW_MOD;    active_popup = POPUP_NONE; return; }
+        if (pressed(BTN_VIEW_4)) { active_view = VIEW_FILTER; active_popup = POPUP_NONE; return; }
+        if (pressed(BTN_VIEW_6)) { active_view = VIEW_SONGS;  active_popup = POPUP_NONE; return; }
+        if (pressed(BTN_VIEW_7)) { active_view = VIEW_EQ_FX;  active_popup = POPUP_NONE; return; }
+        if (pressed(BTN_LOOP))   { active_view = VIEW_TAPE;   active_popup = POPUP_NONE; return; }
+        if (pressed(BTN_PTN))    { active_view = VIEW_SEQ;    active_popup = POPUP_NONE; return; }
+        if (pressed(BTN_MEM))    { active_view = VIEW_MEM;    active_popup = POPUP_NONE; return; }
         return;
     }
 
@@ -2310,6 +2763,24 @@ void GrooveboxApp::tick(const InputFrame& in) {
             int free_s = find_free_sample_slot();
             char defn[12] = {'S','M','P','_','0',(char)('0' + free_s),'\0'};
             open_name_editor(NAME_SAMPLE_SAVE_NEW, free_s, defn);
+        } else if (active_view == VIEW_ENGINE && patch.engine == ENGINE_MULTISAMPLE &&
+                   (MultisampleBank::has_live_edits() || fn_held) && MultisampleBank::active_zone_count() > 0) {
+            if (MultisampleBank::is_live_recording()) {
+                (void)MultisampleBank::stop_live_rec();
+                if (tape_started_by_mlt) { tape.playing = false; tape_started_by_mlt = false; }
+            }
+            char defn[16];
+            if (!MultisampleBank::is_live_workspace() && MultisampleBank::is_sd_instrument(MultisampleBank::active_instrument())) {
+                copy_str(defn, 16, MultisampleBank::instrument_name(MultisampleBank::active_instrument()));
+            } else {
+                int n_sd = MultisampleBank::num_saved_instruments() - MS_BUILTIN_INSTS + 1;
+                if (MultisampleBank::draft_instrument_idx() >= 0) n_sd--;
+                if (n_sd < 1) n_sd = 1;
+                if (n_sd > 99) n_sd = 99;
+                defn[0] = 'M'; defn[1] = 'L'; defn[2] = 'T'; defn[3] = '_';
+                defn[4] = (char)('0' + (n_sd / 10)); defn[5] = (char)('0' + (n_sd % 10)); defn[6] = '\0';
+            }
+            open_name_editor(NAME_MULTISAMPLE_SAVE, 0, defn);
         } else {
             int slot = (active_patch_idx >= 0 && !patches[active_patch_idx].is_factory) ? active_patch_idx : find_free_patch_slot();
             char defn[16];
@@ -2389,6 +2860,15 @@ void GrooveboxApp::tick(const InputFrame& in) {
             } else {
                 tape.selecting = false;
                 if (fn_combo_used) fn_tap_armed = false;
+            }
+        } else if (active_view == VIEW_ENGINE && patch.engine == ENGINE_MULTISAMPLE &&
+                   !fn_combo_used && !MultisampleBank::is_live_recording()) {
+            /* Tap FN on MLT: toggle recording arm ON/OFF for the zone currently under the note indicator! */
+            if (MultisampleBank::toggle_zone_at_cursor(mlt_target_note, mlt_target_vel, mlt_rec_layer)) {
+                if (MultisampleBank::is_empty_instrument((int)patch.multi_p.inst_idx) &&
+                    MultisampleBank::draft_instrument_idx() >= 0) {
+                    patch.multi_p.inst_idx = (uint8_t)MultisampleBank::draft_instrument_idx();
+                }
             }
         }
     }
@@ -2496,7 +2976,27 @@ void GrooveboxApp::tick(const InputFrame& in) {
 
     /* CLR button action fires on RELEASE */
     if (released(BTN_CLR) && !clr_combo_used) {
-        if (active_view == VIEW_TAPE) {
+        if (active_view == VIEW_ENGINE && patch.engine == ENGINE_MULTISAMPLE) {
+            if (MultisampleBank::is_live_recording()) {
+                MultisampleBank::cancel_live_rec();
+                if (tape_started_by_mlt) { tape.playing = false; tape_started_by_mlt = false; }
+            } else if (fn_held) {
+                fn_combo_used = true;
+                note_q_.push(NoteEvent{CMD_ALL_NOTES_OFF, 0u, 0u, 0u});
+                bool was_draft = MultisampleBank::is_draft_instrument((int)patch.multi_p.inst_idx);
+                MultisampleBank::clear_all_zones();
+                if (was_draft) {
+                    MultisampleBank::clear_live_draft(g_sd_xfer_buf, SD_XFER_CAP);
+                    patch.multi_p.inst_idx = (uint8_t)MultisampleBank::empty_instrument_idx();
+                    (void)MultisampleBank::select_instrument((int)patch.multi_p.inst_idx, nullptr, 0u);
+                }
+                mlt_rec_layer = 1u;
+            } else {
+                note_q_.push(NoteEvent{CMD_ALL_NOTES_OFF, 0u, 0u, 0u});
+                (void)MultisampleBank::delete_active_zone(mlt_target_note);
+                sync_mlt_layer_mode();
+            }
+        } else if (active_view == VIEW_TAPE) {
             if (tape.fx_placing)          tape.cancel_fx_place();
             else if (tape.has_selection)  tape.clear_selection();
             else if (tape.clipboard_has)  { tape.clipboard_has = false; tape.clipboard_is_cut = false; }
@@ -2556,7 +3056,31 @@ void GrooveboxApp::tick(const InputFrame& in) {
     }
 
     if (pressed(BTN_REC)) {
-        if (active_view == VIEW_ENGINE && (patch.engine == ENGINE_SAMPLER || patch.engine == ENGINE_DRUM_SLICER)) {
+        if (active_view == VIEW_ENGINE && patch.engine == ENGINE_MULTISAMPLE) {
+            if (!MultisampleBank::is_live_recording()) {
+                note_q_.push(NoteEvent{CMD_ALL_NOTES_OFF, 0u, 0u, 0u});
+                if (MultisampleBank::start_live_rec(mlt_target_note, mlt_rec_layer)) {
+                    if (sample_src == 1 && !tape.playing) {
+                        tape.playing = true;
+                        tape_started_by_mlt = true;
+                    }
+                }
+            } else {
+                if (tape_started_by_mlt) {
+                    tape.playing = false;
+                    tape_started_by_mlt = false;
+                }
+                if (MultisampleBank::stop_live_rec()) {
+                    /* Immediately auto-save live take into temporary LIVE DRAFT (RAM + SD TMPDRAFT)! */
+                    int ds = MultisampleBank::save_live_draft(g_sd_xfer_buf, SD_XFER_CAP, sd_ready);
+                    if (ds >= 0) {
+                        patch.multi_p.inst_idx = (uint8_t)ds;
+                        engine_patches[ENGINE_MULTISAMPLE].multi_p.inst_idx = (uint8_t)ds;
+                    }
+                    sync_mlt_layer_mode();
+                }
+            }
+        } else if (active_view == VIEW_ENGINE && (patch.engine == ENGINE_SAMPLER || patch.engine == ENGINE_DRUM_SLICER)) {
             if (!sound.sample_buf().is_recording) {
                 sound.sample_buf().rec_pos = 0;
                 sound.sample_buf().length  = 0;
@@ -2657,12 +3181,29 @@ void GrooveboxApp::tick(const InputFrame& in) {
                     open_name_editor(NAME_SAMPLE_SAVE_NEW, slot, defn);
                 }
             }
+        } else if (active_view == VIEW_SETTINGS) {
+            active_popup = POPUP_CREDITS;
         }
     }
 
-    /* 7. X / Y Editing (View-Scoped: Sampler SRC toggle + Tape + Seq + MEM Patch/Sample Delete & Rename!) */
+    /* 7. X / Y Editing (View-Scoped: Sampler/MLT SRC + Layer toggle + Tape + Seq + MEM Patch/Sample Delete & Rename!) */
     if (pressed(BTN_X)) {
-        if (active_view == VIEW_ENGINE && (patch.engine == ENGINE_SAMPLER || patch.engine == ENGINE_DRUM_SLICER)) {
+        if (active_view == VIEW_ENGINE && patch.engine == ENGINE_MULTISAMPLE && fn_held) {
+            /* FN + X on MLT: split active zone column at current note (direct left in top 50%, direct right in bottom 50%)! */
+            fn_combo_used = true;
+            if (!MultisampleBank::is_live_recording()) {
+                note_q_.push(NoteEvent{CMD_ALL_NOTES_OFF, 0u, 0u, 0u});
+                if (MultisampleBank::split_zone_at_note(mlt_target_note, octave, mlt_rec_layer)) {
+                    if (MultisampleBank::is_empty_instrument((int)patch.multi_p.inst_idx) &&
+                        MultisampleBank::draft_instrument_idx() >= 0) {
+                        patch.multi_p.inst_idx = (uint8_t)MultisampleBank::draft_instrument_idx();
+                        engine_patches[ENGINE_MULTISAMPLE].multi_p.inst_idx = patch.multi_p.inst_idx;
+                    }
+                    sync_mlt_layer_mode();
+                }
+            }
+        } else if (active_view == VIEW_ENGINE &&
+            (patch.engine == ENGINE_SAMPLER || patch.engine == ENGINE_DRUM_SLICER || patch.engine == ENGINE_MULTISAMPLE)) {
             sample_src = (uint8_t)(sample_src ^ 1u); /* Toggle 0=EXT (USB/Mic/Aux) <-> 1=TAPE (Sample from Tape!) */
         } else if (active_view == VIEW_TAPE) {
             if (fn_held) { fn_combo_used = true; (void)tape.undo(); }
@@ -2692,7 +3233,18 @@ void GrooveboxApp::tick(const InputFrame& in) {
         }
     }
     if (pressed(BTN_Y)) {
-        if (active_view == VIEW_TAPE) {
+        if (active_view == VIEW_ENGINE && patch.engine == ENGINE_MULTISAMPLE) {
+            if (!MultisampleBank::is_live_recording()) {
+                mlt_rec_layer = (uint8_t)((mlt_rec_layer % 4u) + 1u); /* 1Z -> 2Z -> 3Z -> 4Z -> 1Z */
+                note_q_.push(NoteEvent{CMD_ALL_NOTES_OFF, 0u, 0u, 0u});
+                if (MultisampleBank::set_key_vel_layers(mlt_target_note, mlt_rec_layer)) {
+                    if (MultisampleBank::is_empty_instrument((int)patch.multi_p.inst_idx) &&
+                        MultisampleBank::draft_instrument_idx() >= 0) {
+                        patch.multi_p.inst_idx = (uint8_t)MultisampleBank::draft_instrument_idx();
+                    }
+                }
+            }
+        } else if (active_view == VIEW_TAPE) {
             if (fn_held) {
                 fn_combo_used = true;
                 (void)tape.redo();
@@ -2766,7 +3318,10 @@ void GrooveboxApp::audio_process(const float* aux_in_l, const float* aux_in_r,
     const float* smp_in_l = (sample_src == 0) ? aux_in_l : nullptr;
     const float* smp_in_r = (sample_src == 0) ? aux_in_r : nullptr;
     sound.process(patch, smp_in_l, smp_in_r, tmp_synth_l_, tmp_synth_r_, nframes);
-    fx_proc.process(eq_fx, tmp_synth_l_, tmp_synth_r_, nframes);
+    if (sample_src == 0 && MultisampleBank::is_live_recording()) {
+        MultisampleBank::feed_live_rec_block(aux_in_l, aux_in_r, nframes);
+    }
+    fx_proc.process(eq_fx, mod_fx, tmp_synth_l_, tmp_synth_r_, nframes);
 
     float aux_g = (settings.aux_monitor || (usb_audio_rx_active && usb_monitor)) ? 1.0f : 0.0f;
     float in_pk_l = peak_in_l, in_pk_r = peak_in_r;
@@ -2789,6 +3344,9 @@ void GrooveboxApp::audio_process(const float* aux_in_l, const float* aux_in_r,
     /* Sample from Tape (4-Track Tape mix + all active Tape FX!): record & meter tmp_tape_l_/r! */
     if (sample_src == 1) {
         sound.record_sample_block(tmp_tape_l_, tmp_tape_r_, nframes);
+        if (MultisampleBank::is_live_recording()) {
+            MultisampleBank::feed_live_rec_block(tmp_tape_l_, tmp_tape_r_, nframes);
+        }
         for (uint32_t i = 0; i < nframes; i++) {
             float tl = tmp_tape_l_[i] < 0 ? -tmp_tape_l_[i] : tmp_tape_l_[i];
             float tr = tmp_tape_r_[i] < 0 ? -tmp_tape_r_[i] : tmp_tape_r_[i];
@@ -2818,6 +3376,7 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
     for (int i = 0; i < BTN_COUNT; i++) out.btn[i] = LedRgb{0, 0, 0};
     const bool blink = ((now_ms / 240u) & 1u) != 0u;
 
+    /* 1. Active View Button (full bright signature color) */
     switch (active_view) {
         case VIEW_ENGINE:   out.btn[BTN_VIEW_1] = {0,  0,  15}; break;
         case VIEW_LAYERS:   out.btn[BTN_VIEW_2] = {0,  15, 0};  break;
@@ -2832,7 +3391,7 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
         default: break;
     }
 
-    /* Match on-screen col::TRACK[4] palette (Electric Cyan, Hot Pink, Sunset Orange, Cosmic Violet) */
+    /* 2. Persistent Global Status & Track Buttons (match on-screen Cyan/Pink/Orange/Violet!) */
     static const LedRgb TRK_COL[4] = {
         { 0, 15, 15}, /* Track 1: Cyan */
         {15,  0,  6}, /* Track 2: Hot Pink */
@@ -2850,23 +3409,174 @@ void GrooveboxApp::compute_leds(LedState& out, uint32_t now_ms) const {
     }
     if (tape.track_sel_mask == 0x0Fu) out.btn[BTN_TRK_ALL] = {15, 15, 15};
 
-    if (tape.playing || seq.playing) out.btn[BTN_PLAY] = {0, 15, 0};
-    if (tape.recording || tape.countin_active || sound.sample_buf().is_recording) {
-        out.btn[BTN_REC] = blink ? LedRgb{15, 0, 0} : LedRgb{0, 0, 0};
-    }
-    if (tape.fx_placing || tape.active_fx_clip() != nullptr) {
-        out.btn[BTN_MENU] = tape.fx_placing ? (blink ? LedRgb{15, 0, 15} : LedRgb{0, 0, 0}) : LedRgb{0, 15, 15};
-    }
-    if (tape.has_selection || tape.clipboard_has || active_view == VIEW_MEM) {
-        out.btn[BTN_X] = {0, 15, 15};
-        out.btn[BTN_Y] = {15, 0, 15};
-    }
+    if (tape.track_mute_mask != 0u) out.btn[BTN_MUTE] = {15, 5, 0};
+    else if (active_view == VIEW_TAPE && active_popup == POPUP_NONE) out.btn[BTN_MUTE] = {5, 5, 0};
+
     if (metro.enabled || active_popup == POPUP_METRONOME) out.btn[BTN_METRONOME] = {15, 15, 0};
     if (octave == -1) out.btn[BTN_OCT_DOWN] = {0,  15, 15};
     if (octave <= -2) out.btn[BTN_OCT_DOWN] = {0,  0,  15};
     if (octave == +1) out.btn[BTN_OCT_UP]   = {15, 15, 0};
     if (octave >= +2) out.btn[BTN_OCT_UP]   = {15, 0,  0};
     if (fn_held)      out.btn[BTN_FN]       = {15, 15, 15};
+
+    /* 3. Modal Popups: light ONLY the exact buttons active inside the popup! */
+    if (active_popup != POPUP_NONE) {
+        if (active_popup == POPUP_NAME_EDITOR) {
+            out.btn[BTN_REC]   = {0,  15, 0};  /* OK: Save */
+            out.btn[BTN_CLR]   = {15, 0,  0};  /* CLR: Backspace / Esc */
+            out.btn[BTN_MINUS] = {0,  15, 15}; /* Cursor left */
+            out.btn[BTN_PLUS]  = {0,  15, 15}; /* Cursor right / add char */
+        } else if (active_popup == POPUP_UNSAVED_PROMPT) {
+            out.btn[BTN_REC] = {0,  15, 0};    /* OK: Save & Name */
+            out.btn[BTN_CLR] = {15, 0,  0};    /* CLR: Discard */
+        } else if (active_popup == POPUP_CONFIRM_DELETE) {
+            out.btn[BTN_REC] = {15, 0,  0};    /* OK: Confirm Delete */
+            out.btn[BTN_CLR] = {15, 15, 15};   /* CLR: Cancel */
+        } else if (active_popup == POPUP_CREDITS) {
+            out.btn[BTN_REC] = {5, 5, 5};      /* OK: Close */
+            out.btn[BTN_CLR] = {5, 5, 5};      /* CLR: Close */
+        } else if (active_popup == POPUP_METRONOME) {
+            out.btn[BTN_PLAY]  = metro.enabled ? LedRgb{0, 15, 0} : LedRgb{0, 5, 0}; /* Toggle click */
+            out.btn[BTN_MINUS] = {15, 5, 0};   /* Count-in - */
+            out.btn[BTN_PLUS]  = {15, 5, 0};   /* Count-in + */
+        }
+        return;
+    }
+
+    /* 4. Global Always-Functional Transport & Context Save */
+    out.btn[BTN_PLAY] = (tape.playing || seq.playing) ? LedRgb{0, 15, 0} : LedRgb{0, 5, 0};
+    bool ctx_dirty = (active_view == VIEW_TAPE || active_view == VIEW_SEQ || active_view == VIEW_SONGS)
+                   ? project_dirty
+                   : ((active_view == VIEW_ENGINE && patch.engine == ENGINE_MULTISAMPLE && MultisampleBank::has_live_edits()) ||
+                      ((active_view == VIEW_MEM && mem_tab == 1) ? sample_dirty : patch_dirty));
+    out.btn[BTN_SAVE] = ctx_dirty ? LedRgb{0, 15, 5} : LedRgb{0, 5, 0};
+
+    /* 5. Per-View Color-Coded Functional Buttons! */
+    switch (active_view) {
+        case VIEW_ENGINE:
+            out.btn[BTN_MINUS] = {0, 5, 5};
+            out.btn[BTN_PLUS]  = {0, 5, 5};
+            if (patch.engine == ENGINE_MULTISAMPLE) {
+                const bool mrec = MultisampleBank::is_live_recording();
+                const int  marm = MultisampleBank::armed_zone_count();
+                out.btn[BTN_REC] = mrec ? (blink ? LedRgb{15, 0, 0} : LedRgb{0, 0, 0})
+                                        : ((marm > 0) ? LedRgb{15, 0, 0} : LedRgb{5, 0, 0});
+                /* FN = Toggle zone recording arm ON/OFF (lit bright Pink/Red when 1+ zones armed!) */
+                out.btn[BTN_FN]  = (marm > 0) ? LedRgb{15, 0, 8} : LedRgb{5, 5, 10};
+                /* X = Source toggle: Amber for TAPE, Cyan for EXT (USB/Aux/Mic) */
+                out.btn[BTN_X]   = (sample_src == 1u) ? LedRgb{15, 5, 0} : LedRgb{0, 15, 15};
+                /* Y = Velocity Zone Count toggle: 1Z / 2Z / 3Z / 4Z (color-matched to UI!) */
+                static const LedRgb MLT_Y_COL[4] = {
+                    {12, 12, 12}, /* 1Z: White/Silver */
+                    { 0, 15, 15}, /* 2Z: Cyan */
+                    {15,  5,  0}, /* 3Z: Orange */
+                    {15,  0, 15}  /* 4Z: Pink/Magenta */
+                };
+                uint8_t yl = (mlt_rec_layer >= 1u && mlt_rec_layer <= 4u) ? (uint8_t)(mlt_rec_layer - 1u) : 0u;
+                out.btn[BTN_Y] = MLT_Y_COL[yl];
+                /* CLR = Cancel rec OR Delete active highlighted zone */
+                if (mrec) out.btn[BTN_CLR] = {15, 0, 0};
+                else if (MultisampleBank::active_zone_count() > 0) out.btn[BTN_CLR] = {5, 0, 0};
+            } else if (patch.engine == ENGINE_SAMPLER || patch.engine == ENGINE_DRUM_SLICER) {
+                const bool srec = sound.sample_buf().is_recording;
+                out.btn[BTN_REC] = srec ? (blink ? LedRgb{15, 0, 0} : LedRgb{0, 0, 0}) : LedRgb{5, 0, 0};
+                out.btn[BTN_X]   = (sample_src == 1u) ? LedRgb{15, 5, 0} : LedRgb{0, 15, 15};
+            }
+            break;
+
+        case VIEW_LAYERS:
+            if (patch.engine != ENGINE_STRING && patch.engine != ENGINE_SAMPLER) {
+                out.btn[BTN_MINUS] = {0, 5, 0};
+                out.btn[BTN_PLUS]  = {0, 5, 0};
+            }
+            break;
+
+        case VIEW_MOD:
+            out.btn[BTN_MINUS] = {5, 5, 0};
+            out.btn[BTN_PLUS]  = {5, 5, 0};
+            break;
+
+        case VIEW_FILTER:
+            out.btn[BTN_MINUS] = {5, 0, 15};
+            out.btn[BTN_PLUS]  = {5, 0, 15};
+            break;
+
+        case VIEW_EQ_FX:
+            out.btn[BTN_MINUS] = {0, 5, 5};
+            out.btn[BTN_PLUS]  = {0, 5, 5};
+            break;
+
+        case VIEW_TAPE:
+            out.btn[BTN_REC]   = (tape.recording || tape.countin_active)
+                               ? (blink ? LedRgb{15, 0, 0} : LedRgb{0, 0, 0})
+                               : LedRgb{5, 0, 0};
+            out.btn[BTN_MENU]  = tape.fx_placing
+                               ? (blink ? LedRgb{15, 0, 15} : LedRgb{0, 0, 0})
+                               : (tape.active_fx_clip() ? LedRgb{0, 15, 15} : LedRgb{5, 0, 5});
+            out.btn[BTN_X]     = (tape.has_selection || tape.clipboard_has) ? LedRgb{0, 15, 15} : LedRgb{0, 5, 5};
+            out.btn[BTN_Y]     = (tape.has_selection || tape.clipboard_has) ? LedRgb{15, 0, 15} : LedRgb{5, 5, 0};
+            out.btn[BTN_CLR]   = (tape.fx_placing || tape.has_selection || tape.clipboard_has) ? LedRgb{15, 0, 0} : LedRgb{5, 0, 0};
+            out.btn[BTN_MINUS] = {5, 5, 5};
+            out.btn[BTN_PLUS]  = {5, 5, 5};
+            break;
+
+        case VIEW_SEQ:
+            out.btn[BTN_REC]  = seq.step_rec ? LedRgb{15, 0, 0} : LedRgb{5, 0, 0};
+            out.btn[BTN_Y]    = {5, 0, 15}; /* Push rest */
+            out.btn[BTN_PLUS] = {5, 0, 15}; /* Push rest / tie */
+            if (seq.length > 0) {
+                out.btn[BTN_X]     = {0, 5, 5}; /* Pop step */
+                out.btn[BTN_MINUS] = {0, 5, 5}; /* Pop step */
+                out.btn[BTN_CLR]   = {5, 0, 0}; /* Clear pattern */
+            }
+            break;
+
+        case VIEW_MEM:
+            out.btn[BTN_MINUS] = {5, 5, 5};
+            out.btn[BTN_PLUS]  = {5, 5, 5};
+            if (mem_tab == 0) {
+                int s = (int)(mem_sel % MAX_PATCHES);
+                out.btn[BTN_REC] = {0, 15, 0}; /* OK: Load / Save */
+                if (patches[s].occupied) {
+                    out.btn[BTN_X] = {15, 0,  0};  /* X: Delete */
+                    out.btn[BTN_Y] = {0,  15, 15}; /* Y: Rename */
+                }
+            } else if (mem_tab == 1) {
+                int s = (int)(mem_sel % MAX_SAMPLES);
+                out.btn[BTN_REC] = {0, 15, 0};
+                if (samples[s].occupied) {
+                    if (s > 0) out.btn[BTN_X] = {15, 0, 0};
+                    out.btn[BTN_Y] = {0, 15, 15};
+                }
+            }
+            break;
+
+        case VIEW_SONGS:
+            out.btn[BTN_MINUS] = {5, 0, 15};
+            out.btn[BTN_PLUS]  = {5, 0, 15};
+            out.btn[BTN_REC]   = {0, 15, 0};
+            if (proj_mode == 1) {
+                if (active_song_idx >= 0 && active_song_idx < MAX_SONGS && songs[active_song_idx].occupied) {
+                    out.btn[BTN_CLR] = {5, 5, 5}; /* Back to hub */
+                }
+                if (proj_list_sel > 0 && songs[(int)proj_list_sel - 1].occupied) {
+                    out.btn[BTN_X] = {15, 0,  0};  /* X: Delete */
+                    out.btn[BTN_Y] = {0,  15, 15}; /* Y: Retitle */
+                }
+            }
+            break;
+
+        case VIEW_SETTINGS:
+            out.btn[BTN_REC] = {0, 5, 5}; /* OK: Credits */
+            break;
+
+        default: break;
+    }
+
+    /* Global Recording Override: always blink OK red if ANY recorder is actively capturing! */
+    if (tape.recording || tape.countin_active || sound.sample_buf().is_recording || MultisampleBank::is_live_recording()) {
+        out.btn[BTN_REC] = blink ? LedRgb{15, 0, 0} : LedRgb{0, 0, 0};
+    }
 }
 
 } // namespace elz

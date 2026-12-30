@@ -5,7 +5,7 @@
 
 namespace elz {
 
-/* Runtime DDR2 Wavetable RAM Bank (~1.55 MiB in .far BSS -> 0 bytes in ELZBOOT.BIN!) */
+/* Runtime DDR2 Wavetable RAM Bank (8.0 MiB for 512 tables in .far BSS -> 0 bytes in ELZBOOT.BIN!) */
 int16_t WavetableBank::tables_[WT_MAX_TABLES][WT_NUM_FRAMES][WT_FRAME_LEN];
 char    WavetableBank::names_[WT_MAX_TABLES][16];
 int     WavetableBank::count_         = WT_FALLBACK_TABLES;
@@ -66,6 +66,19 @@ void WavetableBank::init_fallback() {
     float tmp[WT_FRAME_LEN];
     const float TWO_PI_N = dsp::TWO_PI / (float)WT_FRAME_LEN;
 
+    /* Precompute 128-entry exact sin/cos LUT ONCE (~100x faster than 3,000,000 software sinf/cosf calls!) */
+    float lut_sin[WT_FRAME_LEN];
+    float lut_cos[WT_FRAME_LEN];
+    float lut_win[WT_FRAME_LEN];
+    float lut_hsin[WT_FRAME_LEN];
+    for (int i = 0; i < WT_FRAME_LEN; i++) {
+        float a = TWO_PI_N * (float)i;
+        lut_sin[i]  = sinf(a);
+        lut_cos[i]  = cosf(a);
+        lut_win[i]  = 0.5f - 0.5f * lut_cos[i];
+        lut_hsin[i] = sinf(dsp::PI * (float)i / (float)WT_FRAME_LEN);
+    }
+
     for (int tid = 0; tid < WT_FALLBACK_TABLES; tid++) {
         set_clean_name(names_[tid], FALLBACK_NAMES[tid]);
 
@@ -80,7 +93,7 @@ void WavetableBank::init_fallback() {
                         float d = ((float)h - fc) * 0.65f;
                         float g = 1.0f / (1.0f + d * d) + ((h == 1) ? 0.55f : 0.0f);
                         for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i));
+                            tmp[i] += g * lut_sin[(h * i) & 127];
                     }
                     break;
                 }
@@ -90,7 +103,7 @@ void WavetableBank::init_fallback() {
                         float fade = (h > maxh - 2) ? (0.35f + 0.65f * m) : 1.0f;
                         float g = fade / (float)h;
                         for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i));
+                            tmp[i] += g * lut_sin[(h * i) & 127];
                     }
                     break;
                 }
@@ -99,24 +112,26 @@ void WavetableBank::init_fallback() {
                     for (int h = 1; h <= 28; h++) {
                         float g = sinf(dsp::PI * (float)h * duty) / (float)h;
                         for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * cosf(TWO_PI_N * (float)(h * i));
+                            tmp[i] += g * lut_cos[(h * i) & 127];
                     }
                     break;
                 }
                 case 3: { /* SAW SWEEP: Warm LP sine -> crisp 32-harmonic saw */
-                    float roll = 0.35f + m * 31.0f;
+                    float inv_roll = 1.0f / (0.35f + m * 31.0f);
                     for (int h = 1; h <= 32; h++) {
-                        float lp = 1.0f / (1.0f + powf((float)h / roll, 4.0f));
+                        float hr = (float)h * inv_roll;
+                        float hr2 = hr * hr;
+                        float lp = 1.0f / (1.0f + hr2 * hr2);
                         float g = lp / (float)h;
                         for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i));
+                            tmp[i] += g * lut_sin[(h * i) & 127];
                     }
                     break;
                 }
                 case 4: { /* WAVEFOLD: West-Coast sine folder (1x -> 5.5x fold drive) */
                     float drv = 1.0f + m * 4.5f;
                     for (int i = 0; i < WT_FRAME_LEN; i++) {
-                        float x = sinf(TWO_PI_N * (float)i) * drv;
+                        float x = lut_sin[i] * drv;
                         tmp[i] = sinf(x * 1.570796f) * 0.78f + dsp::fast_tanh(x * 0.85f) * 0.28f;
                     }
                     break;
@@ -124,12 +139,12 @@ void WavetableBank::init_fallback() {
                 case 5: { /* DUAL SYNC: Twin resonant sync overtone sweep */
                     float r1 = 1.0f + m * 6.0f;
                     float r2 = 2.0f + m * 9.0f;
+                    const float inv_n = 1.0f / (float)WT_FRAME_LEN;
                     for (int i = 0; i < WT_FRAME_LEN; i++) {
-                        float u = (float)i / (float)WT_FRAME_LEN;
-                        float win = 0.5f - 0.5f * cosf(dsp::TWO_PI * u);
-                        tmp[i] = (sinf(dsp::TWO_PI * u * r1) * 0.65f +
-                                  sinf(dsp::TWO_PI * u * r2) * 0.35f) * (0.35f + 0.65f * win)
-                               + sinf(dsp::TWO_PI * u) * (1.0f - m * 0.6f) * 0.5f;
+                        float u = (float)i * inv_n;
+                        tmp[i] = (dsp::fast_sin01(u * r1) * 0.65f +
+                                  dsp::fast_sin01(u * r2) * 0.35f) * (0.35f + 0.65f * lut_win[i])
+                               + lut_sin[i] * (1.0f - m * 0.6f) * 0.5f;
                     }
                     break;
                 }
@@ -146,18 +161,17 @@ void WavetableBank::init_fallback() {
                         float d2 = ((float)h - c2) * 0.55f;
                         float g = 1.0f / (1.0f + d1 * d1) + 0.72f / (1.0f + d2 * d2);
                         for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i));
+                            tmp[i] += g * lut_sin[(h * i) & 127];
                     }
                     break;
                 }
                 case 7: { /* PHASE SYNC: Phase-distorted resonant hard sync */
                     float ratio = 1.0f + m * 7.5f;
+                    const float inv_n = 1.0f / (float)WT_FRAME_LEN;
                     for (int i = 0; i < WT_FRAME_LEN; i++) {
-                        float u = (float)i / (float)WT_FRAME_LEN;
-                        float p = u * ratio;
+                        float p = (float)i * inv_n * ratio;
                         p -= (float)((int)p);
-                        float win = sinf(dsp::PI * u);
-                        tmp[i] = (2.0f * p - 1.0f) * win * 0.85f + sinf(dsp::TWO_PI * u) * 0.25f;
+                        tmp[i] = (2.0f * p - 1.0f) * lut_hsin[i] * 0.85f + lut_sin[i] * 0.25f;
                     }
                     break;
                 }
@@ -167,8 +181,12 @@ void WavetableBank::init_fallback() {
                         float d = ((float)h - shift) * 0.45f;
                         float g = ((h == 1) ? (0.85f - 0.5f * m) : 0.0f)
                                 + ((h & 1) ? 0.75f : 0.35f) / (1.0f + d * d);
-                        for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i) + (float)h * 0.4f);
+                        float phi = (float)h * 0.4f;
+                        float gc = g * cosf(phi), gs = g * sinf(phi);
+                        for (int i = 0; i < WT_FRAME_LEN; i++) {
+                            int idx = (h * i) & 127;
+                            tmp[i] += gc * lut_sin[idx] + gs * lut_cos[idx];
+                        }
                     }
                     break;
                 }
@@ -178,7 +196,7 @@ void WavetableBank::init_fallback() {
                         float g_reed = ((h & 1) ? (0.90f / (float)h) : (0.35f / (float)h)) * (1.0f + 0.5f * sinf((float)h * 0.6f));
                         float g = g_keys * (1.0f - m) + g_reed * m;
                         for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i));
+                            tmp[i] += g * lut_sin[(h * i) & 127];
                     }
                     break;
                 }
@@ -186,8 +204,11 @@ void WavetableBank::init_fallback() {
                     for (int h = 1; h <= 26; h++) {
                         float ph_off = m * (float)(h * h) * 0.19f;
                         float g = 1.0f / (float)h;
-                        for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i) + ph_off);
+                        float gc = g * cosf(ph_off), gs = g * sinf(ph_off);
+                        for (int i = 0; i < WT_FRAME_LEN; i++) {
+                            int idx = (h * i) & 127;
+                            tmp[i] += gc * lut_sin[idx] + gs * lut_cos[idx];
+                        }
                     }
                     break;
                 }
@@ -198,7 +219,7 @@ void WavetableBank::init_fallback() {
                         float d2 = ((float)h - f_hi) * 0.65f;
                         float g = (0.95f / (1.0f + d1 * d1) + 0.55f / (1.0f + d2 * d2)) / (0.6f + 0.2f * (float)h);
                         for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i));
+                            tmp[i] += g * lut_sin[(h * i) & 127];
                     }
                     break;
                 }
@@ -206,20 +227,25 @@ void WavetableBank::init_fallback() {
                     for (int h = 1; h <= 14; h++) {
                         float g = ((h & 1) ? m : (1.0f - m * 0.7f)) / (float)(h * h) * 2.0f;
                         if (h == 1) g = 0.95f;
-                        for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i) + (float)h * m * 0.8f);
+                        float phi = (float)h * m * 0.8f;
+                        float gc = g * cosf(phi), gs = g * sinf(phi);
+                        for (int i = 0; i < WT_FRAME_LEN; i++) {
+                            int idx = (h * i) & 127;
+                            tmp[i] += gc * lut_sin[idx] + gs * lut_cos[idx];
+                        }
                     }
                     break;
                 }
                 case 13: { /* TINE EP: Glassy Rhodes/DX bell tine -> pure warm body */
                     float tine = 1.0f - m; /* frame 0 = bright tine attack, frame 63 = warm sustain */
+                    const float inv_2pi = 1.0f / dsp::TWO_PI;
+                    const float inv_n   = 1.0f / (float)WT_FRAME_LEN;
                     for (int i = 0; i < WT_FRAME_LEN; i++) {
-                        float p = TWO_PI_N * (float)i;
-                        float mod = sinf(p * 7.0f) * tine * 1.45f;
-                        tmp[i] = sinf(p + mod * 0.35f) * 0.78f
-                               + sinf(p * 2.0f) * (0.28f - 0.14f * m)
-                               + sinf(p * 3.0f) * (0.14f * tine)
-                               + sinf(p * 9.0f) * (0.22f * tine * tine);
+                        float mod = lut_sin[(7 * i) & 127] * tine * 1.45f;
+                        tmp[i] = dsp::fast_sin01((float)i * inv_n + mod * 0.35f * inv_2pi) * 0.78f
+                               + lut_sin[(2 * i) & 127] * (0.28f - 0.14f * m)
+                               + lut_sin[(3 * i) & 127] * (0.14f * tine)
+                               + lut_sin[(9 * i) & 127] * (0.22f * tine * tine);
                     }
                     break;
                 }
@@ -228,20 +254,22 @@ void WavetableBank::init_fallback() {
                     for (int h = 1; h <= 24; h++) {
                         float g = sinf(dsp::PI * (float)h * comb) * (1.0f / (0.4f + 0.25f * (float)h));
                         for (int i = 0; i < WT_FRAME_LEN; i++)
-                            tmp[i] += g * sinf(TWO_PI_N * (float)(h * i));
+                            tmp[i] += g * lut_sin[(h * i) & 127];
                     }
                     break;
                 }
                 default: { /* 15 FM BELL: Metallic FM ratio sweep -> glassy sine */
                     float idx = (1.0f - m * 0.75f) * 2.8f;
-                    float ratio = (m < 0.5f) ? 3.0f : 5.0f;
+                    int r_int = (m < 0.5f) ? 3 : 5;
                     float xfade = (m < 0.5f) ? (m * 2.0f) : ((m - 0.5f) * 2.0f);
+                    const float inv_2pi = 1.0f / dsp::TWO_PI;
+                    const float inv_n   = 1.0f / (float)WT_FRAME_LEN;
                     for (int i = 0; i < WT_FRAME_LEN; i++) {
-                        float p = TWO_PI_N * (float)i;
-                        float fm1 = sinf(p + idx * sinf(p * 3.0f));
-                        float fm2 = sinf(p + idx * sinf(p * 5.0f));
+                        float u = (float)i * inv_n;
+                        float fm1 = dsp::fast_sin01(u + idx * inv_2pi * lut_sin[(3 * i) & 127]);
+                        float fm2 = dsp::fast_sin01(u + idx * inv_2pi * lut_sin[(5 * i) & 127]);
                         tmp[i] = (m < 0.5f) ? (fm1 * (1.0f - xfade * 0.5f) + fm2 * (xfade * 0.5f))
-                                            : (fm2 * (1.0f - xfade) + sinf(p + 0.6f * sinf(p * ratio)) * xfade);
+                                            : (fm2 * (1.0f - xfade) + dsp::fast_sin01(u + 0.6f * inv_2pi * lut_sin[(r_int * i) & 127]) * xfade);
                     }
                     break;
                 }
@@ -611,6 +639,33 @@ bool WavetableBank::append_user_tables(int num_user, const char names[][16], con
     count_ += num_user;
     user_count_ = num_user;
     return true;
+}
+
+int16_t* WavetableBank::reserve_user_slot_pcm(int rel_idx) {
+    if (rel_idx < 0 || count_ + rel_idx >= WT_MAX_TABLES) return nullptr;
+    return &tables_[count_ + rel_idx][0][0];
+}
+
+void WavetableBank::set_user_slot_name(int rel_idx, const char* name) {
+    if (rel_idx < 0 || count_ + rel_idx >= WT_MAX_TABLES) return;
+    int dst = count_ + rel_idx;
+    set_clean_name(names_[dst], name);
+    if (!names_[dst][0]) set_clean_name(names_[dst], "USER WT");
+}
+
+void WavetableBank::commit_user_tables(int num_user) {
+    if (num_user <= 0) return;
+    int avail = WT_MAX_TABLES - count_;
+    if (num_user > avail) num_user = avail;
+    if (num_user <= 0) return;
+    user_start_ = count_;
+    count_ += num_user;
+    user_count_ = num_user;
+}
+
+const int16_t* WavetableBank::table_pcm(int table_idx) {
+    if (table_idx < 0 || table_idx >= count_) return nullptr;
+    return &tables_[table_idx][0][0];
 }
 
 const char* WavetableBank::table_name(int table_idx) {

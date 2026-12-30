@@ -87,7 +87,9 @@ enum EngineType : uint8_t {
     ENGINE_STRING,       /* Plucked & Bowed Physical String */
     ENGINE_SAMPLER,      /* Chromatic Melodic Sampler */
     ENGINE_DRUM_SLICER,  /* 37-Key Drum Kit / Slicer */
-    ENGINE_WAVETABLE,    /* Authentic Stock ELZ_1 play 24-Table Morphing Wavetable */
+    ENGINE_WAVETABLE,    /* 99-Table Morphing Wavetable (Stock + Xfer Serum WAV) */
+    ENGINE_MULTISAMPLE,  /* Velocity-Layered SD / SFZ Multisampler (16 MiB DDR2) */
+    ENGINE_MACRO,        /* Open-XY / Mutable Instruments-Inspired Macro Machines */
     ENGINE_COUNT
 };
 
@@ -124,7 +126,8 @@ enum PopupId : uint8_t {
     POPUP_TOAST,
     POPUP_UNSAVED_PROMPT, /* OK: Save & Name current patch/sample | CLR: Discard & Load */
     POPUP_NAME_EDITOR,    /* Minimalist on-screen character picker for Project / Patch / Sample titles */
-    POPUP_CONFIRM_DELETE  /* OK: Confirm Delete | CLR: Cancel */
+    POPUP_CONFIRM_DELETE, /* OK: Confirm Delete | CLR: Cancel */
+    POPUP_CREDITS         /* Minimalist Credits & Open-Source Attributions screen (SETUP -> OK) */
 };
 
 /* Hardware RGB565 helper:
