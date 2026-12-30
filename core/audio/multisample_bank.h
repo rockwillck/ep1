@@ -21,9 +21,22 @@
 
 namespace elz {
 
-static constexpr int MS_BUILTIN_INSTS = 3;
-static constexpr int MS_MAX_INSTS     = 26; /* 3 built-ins + up to 21 user SD + optional LIVE DRAFT + EMPTY */
-static constexpr int MS_MAX_ZONES     = 64;
+static constexpr int      MS_BUILTIN_INSTS       = 3;
+static constexpr int      MS_MAX_INSTS           = 26; /* 3 built-ins + up to 21 user SD + optional LIVE DRAFT + EMPTY */
+static constexpr int      MS_MAX_ZONES           = 64;
+static constexpr uint32_t MS_PREBUF_FRAMES       = 12000u; /* 250 ms @ 48 kHz zero-latency RAM attack pre-buffer */
+static constexpr int      MS_MAX_STREAMS         = 16;     /* Covers 8 voices x 2 crossfaded zones simultaneously */
+static constexpr uint32_t MS_STREAM_RING_FRAMES  = 8192u;  /* Power-of-2 stereo ring (~171 ms per stream, 512 KiB DDR2) */
+static constexpr uint32_t MS_STREAM_RING_MASK    = MS_STREAM_RING_FRAMES - 1u;
+static constexpr uint32_t MS_STREAM_CHUNK_FRAMES = 1024u;  /* ~21.3 ms per SD chunk read (~4 KB 16-bit stereo) */
+
+static inline void ms_mem_barrier() {
+#ifdef __TMS320C6X__
+    asm("");
+#elif defined(__GNUC__) || defined(__clang__)
+    __sync_synchronize();
+#endif
+}
 
 struct MultiParams {
     uint8_t inst_idx;      /* 0..23: Active multisample instrument */
@@ -37,21 +50,57 @@ struct MultiParams {
 };
 
 struct MultiZone {
-    uint32_t pool_offset;  /* Start offset in int16 pool_ */
-    uint32_t length;       /* Length in samples */
-    uint32_t loop_start;   /* Loop start (relative to zone start) */
-    uint32_t loop_end;     /* Loop end (relative to zone start, 0 = no loop) */
-    float    sr_ratio;     /* src_sample_rate / 48000.0f */
-    float    gain;         /* Linear gain (from SFZ volume= or normalization) */
-    float    tune_semi;    /* Fine tune in semitones */
-    uint8_t  root_note;    /* MIDI 0..127 */
-    uint8_t  lo_key;       /* MIDI 0..127 */
-    uint8_t  hi_key;       /* MIDI 0..127 */
-    uint8_t  lo_vel;       /* 0..127 */
-    uint8_t  hi_vel;       /* 0..127 */
-    uint8_t  vel_layer;    /* 0..3 layer index for UI strata visualization */
-    uint8_t  loop_enabled; /* 1 = default looped */
-    uint8_t  pad0;
+    uint32_t pool_offset;      /* Start offset in int16_t elements inside pool_ */
+    uint32_t length;           /* Total length in frames (mono or stereo!) */
+    uint32_t prebuf_frames;    /* Frames resident in pool_ (== length for RAM zones, <= MS_PREBUF_FRAMES for streamed) */
+    uint32_t loop_start;       /* Loop start (frames, relative to zone start) */
+    uint32_t loop_end;         /* Loop end (frames, relative to zone start, 0 = no loop) */
+    uint32_t data_byte_offset; /* Byte offset of WAV 'data' chunk payload on SD (streamed zones) */
+    float    sr_ratio;         /* src_sample_rate / 48000.0f */
+    float    gain;             /* Linear gain (from SFZ volume= or normalization) */
+    float    tune_semi;        /* Fine tune in semitones */
+    uint16_t src_afmt;         /* WAV audio format (1=PCM, 3=IEEE Float) */
+    uint8_t  src_bps;          /* WAV bits per sample (16, 24, 32) */
+    uint8_t  channels;         /* 1 = mono, 2 = interleaved stereo int16_t L/R */
+    uint8_t  root_note;        /* MIDI 0..127 */
+    uint8_t  lo_key;           /* MIDI 0..127 */
+    uint8_t  hi_key;           /* MIDI 0..127 */
+    uint8_t  lo_vel;           /* 0..127 */
+    uint8_t  hi_vel;           /* 0..127 */
+    uint8_t  vel_layer;        /* 0..3 layer index for UI strata visualization */
+    uint8_t  loop_enabled;     /* 1 = default looped */
+    uint8_t  is_streaming;     /* 1 = Direct-from-SD streamed past prebuf_frames, 0 = RAM-resident */
+};
+
+/* Lock-free Single-Producer (Main Loop) / Single-Consumer (Audio ISR) Stream Ring Slot */
+struct MultiStreamSlot {
+    /* ISR-written fields (read by Main Loop) */
+    volatile uint32_t generation;
+    volatile uint8_t  active;
+    volatile int16_t  zone_idx;
+    volatile uint8_t  loop_mode;
+    volatile uint32_t seek_frame;
+    volatile uint32_t stream_rd;
+
+    /* ISR-private graceful underrun micro-fade state */
+    float    last_l;
+    float    last_r;
+    float    fade_gain;
+
+    /* Main-loop-written fields (read by ISR) */
+    volatile uint32_t acked_gen;
+    volatile uint32_t stream_wr;
+    volatile uint8_t  eof_reached;
+    volatile uint8_t  channels;
+
+    /* Main-loop-private SD cursor / loop state */
+    uint32_t file_frame;
+    uint32_t loop_start;
+    uint32_t loop_end;
+    uint8_t  do_loop;
+
+    /* Power-of-2 stereo interleaved ring buffer: frame k -> ring[(k & MASK)*2 + {0,1}] */
+    int16_t  ring[MS_STREAM_RING_FRAMES * 2u];
 };
 
 class MultisampleBank {
@@ -131,14 +180,26 @@ public:
     static int find_zones(uint8_t note, uint8_t vel, bool allow_xfade,
                           int& out_zone_a, int& out_zone_b, float& out_blend_b);
 
-    /* Fast inline real-time interpolated read for a single zone (inlined at full -O2 in synth_engine!) */
-    static inline float read_zone_sample(int zone_idx, float& pos, float inc, uint8_t loop_override, bool& ended) {
+    /* Direct-from-SD stream slot management (acquire/release in ISR; service_streams in main loop!) */
+    static int8_t acquire_stream(int zone_idx, uint32_t start_frame, uint8_t loop_override);
+    static void   release_stream(int8_t& slot_idx);
+    static void   reset_all_streams();
+    static void   service_streams(int max_chunks = 4);
+    static int    active_stream_count();
+    static bool   active_inst_has_streaming();
+
+    /* Fast inline real-time stereo interpolated read (RAM attack pre-buffer -> seamless SD stream ring handoff!) */
+    static inline void read_zone_sample(int zone_idx, int8_t& stream_slot, float& pos, double& stream_pos,
+                                        float inc, uint8_t loop_override,
+                                        float& out_l, float& out_r, bool& ended) {
+        out_l = 0.0f;
+        out_r = 0.0f;
         if (!active_ready_ || !pool_ || zone_idx < 0 || zone_idx >= active_zone_cnt_) {
             ended = true;
-            return 0.0f;
+            return;
         }
         const MultiZone& z = active_zones_[zone_idx];
-        if (z.length < 4u) { ended = true; return 0.0f; }
+        if (z.length < 4u) { ended = true; return; }
 
         const bool do_loop = (loop_override == 1u) ? (z.length > 64u)
                            : (loop_override == 2u) ? false
@@ -146,27 +207,126 @@ public:
         const float l_start = (z.loop_end > z.loop_start + 32u) ? (float)z.loop_start : (float)(z.length >> 1);
         const float l_end   = (z.loop_end > z.loop_start + 32u) ? (float)z.loop_end   : (float)(z.length - 2u);
         const float l_len   = (l_end > l_start + 16.0f) ? (l_end - l_start) : 16.0f;
+        const float scale   = (1.0f / 32768.0f) * z.gain;
 
-        if (pos >= (float)(z.length - 2u)) {
-            if (do_loop) {
-                while (pos >= l_end) pos -= l_len;
-            } else {
+        /* Path A: Direct-from-SD Streaming Zone past its RAM attack pre-buffer! */
+        if (z.is_streaming != 0u && stream_pos >= 0.0) {
+            if (stream_slot < 0 || stream_slot >= MS_MAX_STREAMS) {
                 ended = true;
-                return 0.0f;
+                return;
             }
+            MultiStreamSlot& st = streams_[stream_slot];
+            if (st.acked_gen != st.generation) {
+                /* Main loop hasn't delivered the initial chunk yet (only possible when start_offset >= prebuf):
+                 * smooth micro-fade hold without clicking or stalling ISR! */
+                st.fade_gain *= 0.992f;
+                out_l = st.last_l * st.fade_gain;
+                out_r = st.last_r * st.fade_gain;
+                return;
+            }
+            const uint32_t wr = st.stream_wr;
+            const uint32_t k0 = (uint32_t)stream_pos;
+            const uint32_t k1 = k0 + 1u;
+            if (k1 < wr) {
+                const float frac = (float)(stream_pos - (double)k0);
+                const uint32_t o0 = (k0 & MS_STREAM_RING_MASK) * 2u;
+                const uint32_t o1 = (k1 & MS_STREAM_RING_MASK) * 2u;
+                const float l0 = (float)st.ring[o0];
+                const float r0 = (float)st.ring[o0 + 1u];
+                const float l1 = (float)st.ring[o1];
+                const float r1 = (float)st.ring[o1 + 1u];
+                if (st.fade_gain < 1.0f) {
+                    st.fade_gain += 0.008f;
+                    if (st.fade_gain > 1.0f) st.fade_gain = 1.0f;
+                }
+                const float g = scale * st.fade_gain;
+                out_l = (l0 + frac * (l1 - l0)) * g;
+                out_r = (r0 + frac * (r1 - r0)) * g;
+                st.last_l = out_l;
+                st.last_r = out_r;
+                stream_pos += (double)inc;
+                pos += inc;
+                if (do_loop && pos >= l_end) {
+                    while (pos >= l_end) pos -= l_len;
+                }
+                st.stream_rd = (uint32_t)stream_pos;
+                return;
+            }
+            if (st.eof_reached != 0u && k1 >= wr) {
+                ended = true;
+                return;
+            }
+            /* Temporary SD underrun: hold last stereo sample with smooth micro-fade (zero click/pop!) */
+            st.fade_gain *= 0.992f;
+            out_l = st.last_l * st.fade_gain;
+            out_r = st.last_r * st.fade_gain;
+            return;
         }
-        if (do_loop && pos >= l_end) {
+
+        /* Path B: Zero-latency RAM playback (all RAM zones + attack pre-buffer of SD-streamed zones!) */
+        const uint32_t ram_len = (z.prebuf_frames > 0u && z.prebuf_frames <= z.length) ? z.prebuf_frames : z.length;
+        if (z.is_streaming == 0u) {
+            if (pos >= (float)(ram_len - 2u)) {
+                if (do_loop) {
+                    while (pos >= l_end) pos -= l_len;
+                } else {
+                    ended = true;
+                    return;
+                }
+            }
+            if (do_loop && pos >= l_end) {
+                while (pos >= l_end) pos -= l_len;
+            }
+        } else if (do_loop && l_end <= (float)(ram_len - 1u) && pos >= l_end) {
+            /* Entire loop fits inside the 250 ms RAM attack pre-buffer! */
             while (pos >= l_end) pos -= l_len;
         }
 
         uint32_t i0 = (uint32_t)pos;
-        if (i0 >= z.length - 1u) i0 = z.length - 2u;
-        float frac = pos - (float)i0;
+        if (i0 >= ram_len) i0 = (ram_len > 0u) ? (ram_len - 1u) : 0u;
+        const float frac = pos - (float)i0;
         const int16_t* base = pool_ + z.pool_offset;
-        float s0 = (float)base[i0];
-        float s1 = (float)base[i0 + 1u];
+        const uint32_t ch   = (z.channels == 2u) ? 2u : 1u;
+
+        float l0, r0, l1, r1;
+        if (ch == 2u) {
+            l0 = (float)base[i0 * 2u];
+            r0 = (float)base[i0 * 2u + 1u];
+        } else {
+            l0 = r0 = (float)base[i0];
+        }
+
+        if (i0 + 1u < ram_len) {
+            if (ch == 2u) {
+                l1 = (float)base[(i0 + 1u) * 2u];
+                r1 = (float)base[(i0 + 1u) * 2u + 1u];
+            } else {
+                l1 = r1 = (float)base[i0 + 1u];
+            }
+        } else if (z.is_streaming != 0u && stream_slot >= 0 && stream_slot < MS_MAX_STREAMS &&
+                   streams_[stream_slot].acked_gen == streams_[stream_slot].generation &&
+                   streams_[stream_slot].stream_wr >= 1u) {
+            /* Sample-exact boundary interpolation across the RAM pre-buffer -> SD stream ring seam! */
+            l1 = (float)streams_[stream_slot].ring[0];
+            r1 = (float)streams_[stream_slot].ring[1];
+        } else {
+            l1 = l0;
+            r1 = r0;
+        }
+
+        out_l = (l0 + frac * (l1 - l0)) * scale;
+        out_r = (r0 + frac * (r1 - r0)) * scale;
+
         pos += inc;
-        return (s0 + frac * (s1 - s0)) * (1.0f / 32768.0f) * z.gain;
+        if (z.is_streaming != 0u && pos >= (float)ram_len) {
+            /* Seamless handoff into the per-voice SPSC SD stream ring! */
+            stream_pos = (double)(pos - (float)ram_len);
+            if (stream_slot >= 0 && stream_slot < MS_MAX_STREAMS) {
+                streams_[stream_slot].last_l    = out_l;
+                streams_[stream_slot].last_r    = out_r;
+                streams_[stream_slot].fade_gain = 1.0f;
+            }
+        }
     }
 
     /* Telemetry for live UI velocity strata & waveform display */
@@ -218,11 +378,16 @@ private:
     static bool             builtin_built_[MS_BUILTIN_INSTS];
 
     static MultiZone        active_zones_[MS_MAX_ZONES];
+    static elz_sd_ms_file_t active_zone_files_[MS_MAX_ZONES];
     static int              active_zone_cnt_;
     static int              active_vel_layers_;
 
+    /* Lock-free Direct-from-SD SPSC Stream Pool (512 KiB static DDR2) */
+    static MultiStreamSlot  streams_[MS_MAX_STREAMS];
+
     /* Dedicated In-RAM Temporary Live Draft (PCM packed cleanly at top of 16 MiB DDR2 pool!) */
     static MultiZone        ram_draft_zones_[MS_MAX_ZONES];
+    static elz_sd_ms_file_t ram_draft_files_[MS_MAX_ZONES];
     static int              ram_draft_cnt_;
     static int              ram_draft_vel_layers_;
     static uint32_t         draft_pool_start_;

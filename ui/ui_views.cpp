@@ -1446,18 +1446,24 @@ static void draw_view_layers(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
         if (nz > 0 && pool && zs[zi].length > 8u) {
             const MultiZone& z = zs[zi];
             const int16_t* base = pool + z.pool_offset;
-            const uint32_t step_s = (z.length > 106u) ? (z.length / 106u) : 1u;
+            const uint32_t vis_len = (z.prebuf_frames > 0u && z.prebuf_frames <= z.length) ? z.prebuf_frames : z.length;
+            const uint32_t ch = (z.channels == 2u) ? 2u : 1u;
+            const uint32_t step_s = (vis_len > 106u) ? (vis_len / 106u) : 1u;
             const int st_x = wx + (int)(app.patch.multi_p.start_offset * (float)ww);
 
             for (int b = 0; b < 106; b++) {
                 uint32_t s0 = (uint32_t)b * step_s;
                 uint32_t s1 = s0 + step_s;
-                if (s1 > z.length) s1 = z.length;
+                if (s1 > vis_len) s1 = vis_len;
                 int32_t pk = 0;
                 uint32_t stride = (step_s > 24u) ? (step_s / 24u) : 1u;
                 for (uint32_t k = s0; k < s1; k += stride) {
-                    int32_t v = base[k]; if (v < 0) v = -v;
-                    if (v > pk) pk = v;
+                    int32_t vl = base[k * ch]; if (vl < 0) vl = -vl;
+                    if (vl > pk) pk = vl;
+                    if (ch == 2u) {
+                        int32_t vr = base[k * 2u + 1u]; if (vr < 0) vr = -vr;
+                        if (vr > pk) pk = vr;
+                    }
                 }
                 int bh = (int)(((float)pk / 32768.0f) * 68.0f);
                 if (bh < 1) bh = 1;
@@ -1484,6 +1490,11 @@ static void draw_view_layers(Canvas& g, const GrooveboxApp& app, uint32_t now_ms
                     g.line(lx0, wy + 4, lx0 + 5, wy + 1, col::ENC_CORAL);
                     g.line(lx0, wy + 4, lx0 + 5, wy + 7, col::ENC_CORAL);
                 }
+            }
+            if (z.is_streaming || z.channels == 2u) {
+                const char* tag = (z.is_streaming && z.channels == 2u) ? "SD ST"
+                                : (z.is_streaming ? "SD STRM" : "STEREO");
+                g.text_right(wx + ww, 48, tag, z.channels == 2u ? col::ENC_MINT : col::ENC_CORAL, 1);
             }
         }
 

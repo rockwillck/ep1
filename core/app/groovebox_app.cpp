@@ -1910,6 +1910,7 @@ void GrooveboxApp::switch_engine(EngineType next_eng) {
             int ds = MultisampleBank::save_live_draft(g_sd_xfer_buf, SD_XFER_CAP, sd_ready);
             if (ds >= 0) patch.multi_p.inst_idx = (uint8_t)ds;
         }
+        MultisampleBank::reset_all_streams();
     }
     engine_patches[active_engine] = patch;
     engine_eq[active_engine]      = eq_fx;
@@ -2623,9 +2624,12 @@ void GrooveboxApp::tick(const InputFrame& in) {
         last_hw_aux_gain_ = settings.aux_in_gain;
     }
 
-    /* Keep MLT Y-layer badge cleanly synced whenever player lands on a key column with a different layer count */
-    if (patch.engine == ENGINE_MULTISAMPLE && !MultisampleBank::is_live_recording()) {
-        sync_mlt_layer_mode();
+    /* Service Direct-from-SD Multisampler voice streams & keep MLT Y-layer badge synced */
+    if (patch.engine == ENGINE_MULTISAMPLE) {
+        MultisampleBank::service_streams(4);
+        if (!MultisampleBank::is_live_recording()) {
+            sync_mlt_layer_mode();
+        }
     }
 
     /* ---------- MODAL INTERCEPTION (Name Editor, Unsaved Prompt, Delete Confirm) ---------- */

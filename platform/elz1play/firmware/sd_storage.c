@@ -449,8 +449,21 @@ static int find_root_entry(const char name11[11], uint32_t* out_lba, uint32_t* o
 
 /* ---------- Public Storage API ---------- */
 
+typedef struct {
+    uint32_t first_clus;
+    uint32_t file_size;
+    uint32_t cur_clus;
+    uint32_t cur_cidx;
+    uint32_t age;
+} sd_ms_cursor_t;
+
+static sd_ms_cursor_t g_ms_cursors[16];
+static uint32_t       g_ms_cursor_age = 0u;
+
 int elz_sd_mount(void) {
     memset(&g_sd, 0, sizeof(g_sd));
+    memset(g_ms_cursors, 0, sizeof(g_ms_cursors));
+    g_ms_cursor_age = 0u;
     g_fat_cached_sec = 0xFFFFFFFFu;
     g_fat_dirty = 0;
     g_fat_io_err = 0;
@@ -1499,7 +1512,8 @@ static void scan_ms_folder_files(uint32_t dir_clus, elz_sd_ms_file_t* out_files,
                 int is_sfz = ends_with_sfz_ci_c(nm);
                 int is_wav = ends_with_wav_ci_c(nm);
                 if (!is_sfz && !is_wav) continue;
-                if (fc < 2u || fsz < 16u || fsz > 7340032u) continue;
+                uint32_t max_fsz = is_sfz ? 1048576u : 67108864u; /* Up to 64 MiB per streamed studio WAV! */
+                if (fc < 2u || fsz < 16u || fsz > max_fsz) continue;
                 if (*io_cnt >= max_files) continue;
 
                 elz_sd_ms_file_t* mf = &out_files[*io_cnt];
@@ -1537,6 +1551,107 @@ int elz_sd_read_multisample_file(const elz_sd_ms_file_t* file, void* dst, uint32
     if (file->file_size < 16u || file->file_size > max_bytes) return -2;
     if (sd_read_file_range(file->file_handle, file->file_size, 0u, dst, file->file_size) != 0) return -3;
     if (out_size) *out_size = file->file_size;
+    return 0;
+}
+
+int elz_sd_read_multisample_chunk(const elz_sd_ms_file_t* file, uint32_t byte_offset,
+                                  void* dst, uint32_t num_bytes, uint32_t* out_read) {
+    if (out_read) *out_read = 0u;
+    if (!g_sd.ready || !file || !dst || file->file_handle < 2u) return -1;
+    if (byte_offset >= file->file_size || num_bytes == 0u) return 0;
+
+    uint32_t to_read = file->file_size - byte_offset;
+    if (to_read > num_bytes) to_read = num_bytes;
+
+    uint32_t clus_bytes = g_sd.sec_per_clus * 512u;
+    if (clus_bytes == 0u) return -2;
+
+    uint32_t want_cidx = byte_offset / clus_bytes;
+    uint32_t in_clus   = byte_offset % clus_bytes;
+
+    /* Find or allocate a cached FAT32 cluster-walk cursor for this file (O(1) sequential hops!) */
+    int slot = -1;
+    int lru  = 0;
+    uint32_t oldest = 0xFFFFFFFFu;
+    for (int i = 0; i < 16; i++) {
+        if (g_ms_cursors[i].first_clus == file->file_handle &&
+            g_ms_cursors[i].file_size  == file->file_size) {
+            slot = i;
+            break;
+        }
+        if (g_ms_cursors[i].first_clus == 0u) {
+            lru = i;
+            oldest = 0u;
+        } else if (g_ms_cursors[i].age < oldest) {
+            oldest = g_ms_cursors[i].age;
+            lru = i;
+        }
+    }
+    if (slot < 0) {
+        slot = lru;
+        g_ms_cursors[slot].first_clus = file->file_handle;
+        g_ms_cursors[slot].file_size  = file->file_size;
+        g_ms_cursors[slot].cur_clus   = file->file_handle;
+        g_ms_cursors[slot].cur_cidx   = 0u;
+    }
+    sd_ms_cursor_t* cur = &g_ms_cursors[slot];
+    cur->age = ++g_ms_cursor_age;
+
+    if (want_cidx < cur->cur_cidx || cur->cur_clus < 2u || cur->cur_clus >= 0x0FFFFFF8u) {
+        cur->cur_clus = cur->first_clus;
+        cur->cur_cidx = 0u;
+    }
+    while (cur->cur_cidx < want_cidx) {
+        uint32_t nxt = fat_get(cur->cur_clus);
+        if (nxt < 2u || nxt >= 0x0FFFFFF8u) return -3;
+        cur->cur_clus = nxt;
+        cur->cur_cidx++;
+    }
+
+    uint8_t* outp = (uint8_t*)dst;
+    uint32_t rem  = to_read;
+    uint32_t clus = cur->cur_clus;
+    uint32_t cidx = cur->cur_cidx;
+
+    while (rem > 0u && clus >= 2u && clus < 0x0FFFFFF8u) {
+        uint32_t base = clus_to_lba(clus);
+        uint32_t s    = in_clus >> 9;
+        uint32_t boff = in_clus & 511u;
+        in_clus = 0u;
+        for (; s < g_sd.sec_per_clus && rem > 0u; s++) {
+            if (boff == 0u && rem >= 512u && (((uintptr_t)outp & 3u) == 0u)) {
+                if (sd_read_sec(base + s, outp) != 0) {
+                    cur->cur_clus = clus; cur->cur_cidx = cidx;
+                    if (out_read) *out_read = to_read - rem;
+                    return -4;
+                }
+                outp += 512u;
+                rem  -= 512u;
+            } else {
+                if (sd_read_sec(base + s, g_sec_buf) != 0) {
+                    cur->cur_clus = clus; cur->cur_cidx = cidx;
+                    if (out_read) *out_read = to_read - rem;
+                    return -4;
+                }
+                uint32_t avail = 512u - boff;
+                uint32_t n = (rem < avail) ? rem : avail;
+                memcpy(outp, g_sec_buf + boff, n);
+                outp += n;
+                rem  -= n;
+                boff = 0u;
+            }
+        }
+        if (rem > 0u) {
+            uint32_t nxt = fat_get(clus);
+            if (nxt < 2u || nxt >= 0x0FFFFFF8u) break;
+            clus = nxt;
+            cidx++;
+        }
+    }
+
+    cur->cur_clus = clus;
+    cur->cur_cidx = cidx;
+    if (out_read) *out_read = to_read - rem;
     return 0;
 }
 

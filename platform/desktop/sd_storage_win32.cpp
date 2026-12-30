@@ -443,8 +443,18 @@ extern "C" int elz_sd_read_user_wt_wav(const elz_sd_wt_entry_t* entry, void* dst
 
 static char g_sim_ms_inst_dirs[32][384];
 static int  g_sim_ms_inst_cnt = 0;
-static char g_sim_ms_file_paths[96][448];
+static char g_sim_ms_file_paths[512][448];
 static int  g_sim_ms_file_cnt = 0;
+
+static int sim_intern_ms_path(const char* full_path) {
+    for (int i = 0; i < g_sim_ms_file_cnt; i++) {
+        if (strcmp(g_sim_ms_file_paths[i], full_path) == 0) return i;
+    }
+    if (g_sim_ms_file_cnt >= 512) return -1;
+    int idx = g_sim_ms_file_cnt++;
+    snprintf(g_sim_ms_file_paths[idx], sizeof(g_sim_ms_file_paths[idx]), "%s", full_path);
+    return idx;
+}
 
 static bool sim_ends_with_sfz_ci(const char* s) {
     size_t n = strlen(s);
@@ -523,11 +533,12 @@ static void sim_scan_ms_files_dir(const char* dir_path, int depth,
         bool is_sfz = sim_ends_with_sfz_ci(nm);
         bool is_wav = sim_ends_with_wav_ci(nm);
         if (!is_sfz && !is_wav) continue;
-        if (fd.nFileSizeHigh != 0 || fd.nFileSizeLow < 16u || fd.nFileSizeLow > 7340032u) continue;
-        if (*io_cnt >= max_files || g_sim_ms_file_cnt >= 96) continue;
+        uint32_t max_fsz = is_sfz ? 1048576u : 67108864u;
+        if (fd.nFileSizeHigh != 0 || fd.nFileSizeLow < 16u || fd.nFileSizeLow > max_fsz) continue;
+        if (*io_cnt >= max_files) continue;
 
-        int fidx = g_sim_ms_file_cnt++;
-        snprintf(g_sim_ms_file_paths[fidx], sizeof(g_sim_ms_file_paths[fidx]), "%s", full);
+        int fidx = sim_intern_ms_path(full);
+        if (fidx < 0) continue;
         elz_sd_ms_file_t* mf = &out_files[*io_cnt];
         snprintf(mf->filename, sizeof(mf->filename), "%s", nm);
         mf->file_size   = fd.nFileSizeLow;
@@ -542,7 +553,6 @@ extern "C" int elz_sd_list_multisample_files(const elz_sd_ms_inst_t* inst, elz_s
                                              int max_files, int* out_count) {
     if (out_count) *out_count = 0;
     if (!inst || !out_files || max_files <= 0 || inst->dir_handle >= (uint32_t)g_sim_ms_inst_cnt) return -1;
-    g_sim_ms_file_cnt = 0;
     int cnt = 0;
     sim_scan_ms_files_dir(g_sim_ms_inst_dirs[inst->dir_handle], 0, out_files, max_files, &cnt);
     if (out_count) *out_count = cnt;
@@ -558,6 +568,22 @@ extern "C" int elz_sd_read_multisample_file(const elz_sd_ms_file_t* file, void* 
     fclose(f);
     if (rd != file->file_size) return -4;
     if (out_size) *out_size = rd;
+    return 0;
+}
+
+extern "C" int elz_sd_read_multisample_chunk(const elz_sd_ms_file_t* file, uint32_t byte_offset,
+                                             void* dst, uint32_t num_bytes, uint32_t* out_read) {
+    if (out_read) *out_read = 0u;
+    if (!file || !dst || file->file_handle >= (uint32_t)g_sim_ms_file_cnt) return -1;
+    if (byte_offset >= file->file_size || num_bytes == 0u) return 0;
+    uint32_t to_read = file->file_size - byte_offset;
+    if (to_read > num_bytes) to_read = num_bytes;
+    FILE* f = fopen(g_sim_ms_file_paths[file->file_handle], "rb");
+    if (!f) return -2;
+    if (fseek(f, (long)byte_offset, SEEK_SET) != 0) { fclose(f); return -3; }
+    uint32_t rd = (uint32_t)fread(dst, 1, to_read, f);
+    fclose(f);
+    if (out_read) *out_read = rd;
     return 0;
 }
 

@@ -62,6 +62,9 @@ int elz_sd_list_multisample_insts(elz_sd_ms_inst_t* out_insts, int max_insts, in
 int elz_sd_list_multisample_files(const elz_sd_ms_inst_t* inst, elz_sd_ms_file_t* out_files,
                                   int max_files, int* out_count);
 int elz_sd_read_multisample_file(const elz_sd_ms_file_t* file, void* dst, uint32_t max_bytes, uint32_t* out_size);
+/* Chunked random/sequential read for Direct-from-SD multisample streaming (main loop ONLY, never in ISR!) */
+int elz_sd_read_multisample_chunk(const elz_sd_ms_file_t* file, uint32_t byte_offset,
+                                  void* dst, uint32_t num_bytes, uint32_t* out_read);
 /* Save a clean 8.3 file (e.g. "INSTR.SFZ", "Z01.WAV") inside SD:/MultiSamples/<inst_name>/ (or /MS/<inst_name>/) */
 int elz_sd_save_multisample_file(const char* inst_name, const char* filename,
                                  const void* src, uint32_t size);

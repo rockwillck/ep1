@@ -632,12 +632,16 @@ void SoundEngine::note_on(uint8_t midi_note, uint8_t velocity) {
     vc.smp_anchor_a = 0.0;
     vc.smp_anchor_b = 0.0;
 
-    /* Reset multisampler & macro machine voice states */
+    /* Reset multisampler & macro machine voice states (release any stolen SD streams cleanly!) */
     vc.filt_r.reset();
+    MultisampleBank::release_stream(vc.ms_stream_a);
+    MultisampleBank::release_stream(vc.ms_stream_b);
     vc.ms_zone_a    = -1;
     vc.ms_zone_b    = -1;
     vc.ms_pos_a     = 0.0f;
     vc.ms_pos_b     = 0.0f;
+    vc.ms_spos_a    = -1.0;
+    vc.ms_spos_b    = -1.0;
     vc.ms_blend_b   = 0.0f;
     vc.ms_triggered = false;
     vc.macro_st.reset(voice_age_ * 7919u + (uint32_t)midi_note * 131u + (uint32_t)pick * 17u);
@@ -902,7 +906,7 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
         }
 
         vc.filt.set_params_norm(cut_norm, dsp::clampf(res_norm, 0.0f, 0.96f));
-        if (patch.engine == ENGINE_MACRO) {
+        if (patch.engine == ENGINE_MACRO || patch.engine == ENGINE_MULTISAMPLE) {
             vc.filt_r.set_params_norm(cut_norm, dsp::clampf(res_norm, 0.0f, 0.96f));
         }
         const float pan_c = dsp::clampf(pan, -0.9f, 0.9f);
@@ -985,11 +989,29 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
                 if (z0 >= 0) {
                     const MultiZone* zs = MultisampleBank::active_zones();
                     float soff = dsp::clampf(patch.multi_p.start_offset, 0.0f, 0.45f);
-                    vc.ms_pos_a = soff * (float)zs[vc.ms_zone_a].length;
-                    if (vc.ms_zone_b >= 0) vc.ms_pos_b = soff * (float)zs[vc.ms_zone_b].length;
-                    MultisampleBank::record_hit((uint8_t)play_note, (uint8_t)adj_v, vc.vel, zs[z0].vel_layer, z0);
-                    if (zs[vc.ms_zone_a].length < 4u) {
+                    const MultiZone& za = zs[vc.ms_zone_a];
+                    vc.ms_pos_a = soff * (float)za.length;
+                    vc.ms_spos_a = -1.0;
+                    if (za.is_streaming != 0u && za.length >= 4u) {
+                        uint32_t sf_a = (uint32_t)vc.ms_pos_a;
+                        vc.ms_stream_a = MultisampleBank::acquire_stream(vc.ms_zone_a, sf_a, patch.multi_p.loop_mode);
+                        if (sf_a >= za.prebuf_frames) vc.ms_spos_a = 0.0;
+                    }
+                    if (vc.ms_zone_b >= 0) {
+                        const MultiZone& zb = zs[vc.ms_zone_b];
+                        vc.ms_pos_b = soff * (float)zb.length;
+                        vc.ms_spos_b = -1.0;
+                        if (zb.is_streaming != 0u && zb.length >= 4u) {
+                            uint32_t sf_b = (uint32_t)vc.ms_pos_b;
+                            vc.ms_stream_b = MultisampleBank::acquire_stream(vc.ms_zone_b, sf_b, patch.multi_p.loop_mode);
+                            if (sf_b >= zb.prebuf_frames) vc.ms_spos_b = 0.0;
+                        }
+                    }
+                    MultisampleBank::record_hit((uint8_t)play_note, (uint8_t)adj_v, vc.vel, za.vel_layer, z0);
+                    if (za.length < 4u) {
                         /* Highlighted empty placeholder slot -> silent until user records into it! */
+                        MultisampleBank::release_stream(vc.ms_stream_a);
+                        MultisampleBank::release_stream(vc.ms_stream_b);
                         vc.active = false;
                     }
                 } else {
@@ -1089,6 +1111,8 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
             float aenv = vc.amp_env.step_fast(amp_atk, amp_dec, patch.amp_env.sustain, amp_rel);
             vc.mod_env.step_fast(mod_atk, mod_dec, patch.mod_env.sustain, mod_rel);
             if (vc.amp_env.stage == ENV_OFF) {
+                MultisampleBank::release_stream(vc.ms_stream_a);
+                MultisampleBank::release_stream(vc.ms_stream_b);
                 vc.active = false;
                 break;
             }
@@ -1143,22 +1167,40 @@ void SoundEngine::process(const InstrumentPatch& patch, const float* aux_in_l, c
                 sig *= 0.85f;
             } else if (patch.engine == ENGINE_MULTISAMPLE) {
                 bool ended_a = false;
-                float sa = MultisampleBank::read_zone_sample(vc.ms_zone_a, vc.ms_pos_a, ms_inc_a,
-                                                             patch.multi_p.loop_mode, ended_a);
+                float sa_l = 0.0f, sa_r = 0.0f;
+                MultisampleBank::read_zone_sample(vc.ms_zone_a, vc.ms_stream_a, vc.ms_pos_a, vc.ms_spos_a,
+                                                  ms_inc_a, patch.multi_p.loop_mode, sa_l, sa_r, ended_a);
                 if (vc.ms_zone_b >= 0 && vc.ms_blend_b > 0.005f) {
                     bool ended_b = false;
-                    float sb = MultisampleBank::read_zone_sample(vc.ms_zone_b, vc.ms_pos_b, ms_inc_b,
-                                                                 patch.multi_p.loop_mode, ended_b);
-                    sig = sa * (1.0f - vc.ms_blend_b) + sb * vc.ms_blend_b;
-                    if (ended_a && ended_b) { vc.active = false; break; }
+                    float sb_l = 0.0f, sb_r = 0.0f;
+                    MultisampleBank::read_zone_sample(vc.ms_zone_b, vc.ms_stream_b, vc.ms_pos_b, vc.ms_spos_b,
+                                                      ms_inc_b, patch.multi_p.loop_mode, sb_l, sb_r, ended_b);
+                    const float wa = 1.0f - vc.ms_blend_b;
+                    sig   = sa_l * wa + sb_l * vc.ms_blend_b;
+                    sig_r = sa_r * wa + sb_r * vc.ms_blend_b;
+                    if (ended_a && ended_b) {
+                        MultisampleBank::release_stream(vc.ms_stream_a);
+                        MultisampleBank::release_stream(vc.ms_stream_b);
+                        vc.active = false;
+                        break;
+                    }
                 } else {
-                    sig = sa;
-                    if (ended_a) { vc.active = false; break; }
+                    sig   = sa_l;
+                    sig_r = sa_r;
+                    if (ended_a) {
+                        MultisampleBank::release_stream(vc.ms_stream_a);
+                        MultisampleBank::release_stream(vc.ms_stream_b);
+                        vc.active = false;
+                        break;
+                    }
                 }
                 if (ms_use_warm) {
-                    sig = dsp::fast_tanh(sig * ms_warm_drv) * ms_warm_norm;
+                    sig   = dsp::fast_tanh(sig   * ms_warm_drv) * ms_warm_norm;
+                    sig_r = dsp::fast_tanh(sig_r * ms_warm_drv) * ms_warm_norm;
                 }
-                sig *= 1.25f;
+                sig   *= 1.25f;
+                sig_r *= 1.25f;
+                stereo_sig = true;
             } else if (patch.engine == ENGINE_MACRO) {
                 MacroEngine::render_sample(vc.macro_st, patch.macro_p, macro_inc,
                                            shape_mod, layer_b_mod, macro_vel_norm, sample_,
