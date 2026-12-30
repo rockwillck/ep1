@@ -285,6 +285,42 @@
         }
       }
 
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem 1rem;
+      }
+
+      .coffee-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-block-size: 2.35rem;
+        padding: 0.35rem 0.9rem;
+        border: 1px solid var(--amber);
+        border-radius: 6px;
+        corner-shape: squircle;
+        font-family: var(--font-display);
+        font-size: 1.05rem;
+        letter-spacing: 0.12em;
+        color: var(--amber);
+        text-decoration: none;
+        transition: background-color 0.16s ease, color 0.16s ease;
+
+        & svg {
+          inline-size: 1.05em;
+          block-size: 1.05em;
+          flex: none;
+        }
+
+        &:hover,
+        &:focus-visible {
+          background-color: var(--amber);
+          color: var(--bg);
+        }
+      }
+
       .demo-frame {
         max-inline-size: 19rem;
         inline-size: 100%;
@@ -715,7 +751,8 @@
       .lightbox,
       .lb-close,
       .lb-nav-btn,
-      .release-link {
+      .release-link,
+      .coffee-link {
         border: 1px solid ButtonText;
       }
 
@@ -757,6 +794,17 @@
         <p class="intro-copy">
           Drop-in firmware replacement for the <a href="https://sonicware.jp/pages/elz_1-play">Sonicware ELZ_1 Play</a>, turning it into a groovebox with a 4-track tape looper with nondestructive fx modifiers, a full-featured sampler, velocity-layered SD/SFZ multisampler, 8-engine Synth Lab, wavetable synth, 3-layer synth, physical string engine, expanded stereo mod fx bus, and polyphonic endless sequencer.
         </p>
+        <div class="hero-actions">
+          <a href="https://buymeacoffee.com/williamck" class="coffee-link">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M5 9h11v6a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5V9z"/>
+              <path d="M16 10h2a2.5 2.5 0 0 1 0 5h-2"/>
+              <path d="M8.5 5.5c0-1 1-1.5 1-2.5"/>
+              <path d="M12.5 5.5c0-1 1-1.5 1-2.5"/>
+            </svg>
+            BUY ME A COFFEE ↗
+          </a>
+        </div>
       </div>
 
       <div class="demo-frame">
