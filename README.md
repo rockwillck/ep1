@@ -216,8 +216,8 @@ There is a full desktop simulator for the ELZ_1 Play under `platform/desktop`.
 
 ## Credits
 
-- [Open-XY & Open-XY Core Machines](https://github.com/etcetc000/open-xy) (MIT) — inspiration for the clean-room `LAB` 8-engine synth
-- [Mutable Instruments Braids / Plaits](https://github.com/pichenettes/eurorack) by Émilie Gillet (MIT) — inspiration for clean-room `BRAIDS CSW`, `BRAIDS FLD`, and `CHORD` engines
+- [Open-XY & Open-XY Core Machines](https://github.com/etcetc000/open-xy) (MIT) — inspiration for the `LAB` 8-engine synth
+- [Mutable Instruments Braids / Plaits](https://github.com/pichenettes/eurorack) by Émilie Gillet (MIT) — inspiration for the `BRAIDS CSW`, `BRAIDS FLD`, and `CHORD` engines
 - [SFZ Format Specification](https://sfzformat.com/) (Open Spec) — velocity-layered multisample mapping parsed from `SD:/MultiSamples/`
 - [Xfer Serum](https://xferrecords.com/products/serum) `.wav` wavetable convention & [Surge XT](https://surge-synthesizer.github.io/) (GPL-3.0, optional test wavetables only; zero Surge code linked)
 - [Cytomic Linear Trapezoidal SVF](https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf) by Andrew Simper (Public Paper)
